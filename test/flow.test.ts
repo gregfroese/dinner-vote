@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { openDb } from '../src/db.ts';
 import { Dinner } from '../src/dinner.ts';
 import { createApp } from '../src/server.ts';
@@ -29,7 +30,12 @@ test('a whole week: setup → cards → schedule opens voting → swipe → clos
   const { dinner, call, setNow } = setup(new Date(2026, 11, 2, 10)); // Wed Dec 2
 
   // First run: the first parent sets up and is signed in.
-  assert.equal((await call('GET', '/api/status')).json.setUp, false);
+  const status = (await call('GET', '/api/status')).json;
+  assert.equal(status.setUp, false);
+  assert.equal(status.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+  const home = (await call('GET', '/')).json as string;
+  assert.ok(home.includes(`Dinner vote v${status.version}</footer>`), 'the page shows the version');
+  assert.ok(home.includes(`/static/vote.js?v=${status.version}`), 'and asks for this version of the code');
   const mom = await call('POST', '/api/setup', { body: { name: 'Mom', avatar: '👩' } });
   assert.equal(mom.status, 200);
   const momCookie = mom.cookie!;

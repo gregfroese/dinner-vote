@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
@@ -9,6 +10,8 @@ import { AppError, Dinner, type Person } from './dinner.ts';
 const COOKIE = 'dinner_session';
 const ROOT = join(import.meta.dirname, '..');
 const PUBLIC = join(ROOT, 'public');
+/** The app's version, from package.json: shown in each page's footer and in /api/status. */
+export const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const VENDOR: Record<string, string> = {
   'preact.mjs': 'node_modules/preact/dist/preact.mjs',
   'hooks.mjs': 'node_modules/preact/hooks/dist/hooks.mjs',
@@ -49,8 +52,16 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
       return c.body(await readFile(path), 200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': cache });
     } catch { return c.notFound(); }
   };
-  app.get('/', c => file(c, join(PUBLIC, 'index.html')));
-  app.get('/admin', c => file(c, join(PUBLIC, 'admin.html')));
+  // The pages carry the version: in a footer, and on their script and style links so a phone
+  // fetches the new code after a release instead of reusing what it has.
+  const page = async (c: Context, name: string) => {
+    const src = await readFile(join(PUBLIC, name), 'utf8');
+    const out = src.replace(/(href|src)="(\/static\/[^"?]+\.(?:js|css))"/g, `$1="$2?v=${VERSION}"`)
+      .replace('</body>', `<footer class="ver">Dinner vote v${VERSION}</footer>\n</body>`);
+    return c.html(out, 200, { 'cache-control': 'no-cache' });
+  };
+  app.get('/', c => page(c, 'index.html'));
+  app.get('/admin', c => page(c, 'admin.html'));
   app.get('/vendor/:name', c => (VENDOR[c.req.param('name')] ? file(c, join(ROOT, VENDOR[c.req.param('name')]), 'max-age=86400') : c.notFound()));
   app.get('/static/*', c => {
     const rel = normalize(c.req.path.slice('/static/'.length));
@@ -72,7 +83,7 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
     return c.redirect('/');
   });
 
-  app.get('/api/status', c => c.json({ setUp: dinner.hasPeople() }));
+  app.get('/api/status', c => c.json({ setUp: dinner.hasPeople(), version: VERSION }));
 
   app.post('/api/setup', async c => {
     const b = await body(c);

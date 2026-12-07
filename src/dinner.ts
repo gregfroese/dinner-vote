@@ -35,6 +35,19 @@ type WeekRow = { id: number; start_date: Ymd; status: 'voting' | 'closed' | 'loc
 const newToken = () => randomBytes(24).toString('base64url');
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/**
+ * An avatar or meal emoji: exactly one emoji (flags, skin tones, families and keycaps count as one).
+ * Missing or blank gives the fallback; anything else is refused.
+ */
+export function emojiOr(value: unknown, fallback: string): string {
+  if (value === undefined || value === null) return fallback;
+  const t = String(value).trim();
+  if (!t) return fallback;
+  const one = [...graphemes.segment(t)].length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(t);
+  return one ? t : fail(400, 'Pick a single emoji');
+}
+
 export class Dinner {
   db: DB;
   now: () => Date;
@@ -129,9 +142,10 @@ export class Dinner {
 
   addPerson(p: { name: string; avatar?: string; isParent?: boolean }): Person {
     const name = p.name?.trim() || fail(400, 'Name is required');
+    const avatar = emojiOr(p.avatar, '🙂');
     const r = this.run('insert into people (name, avatar, is_parent, card_token) values (?, ?, ?, ?)',
-      name, p.avatar?.trim() || '🙂', p.isParent ? 1 : 0, newToken());
-    return { id: Number(r.lastInsertRowid), name, avatar: p.avatar?.trim() || '🙂', isParent: !!p.isParent };
+      name, avatar, p.isParent ? 1 : 0, newToken());
+    return { id: Number(r.lastInsertRowid), name, avatar, isParent: !!p.isParent };
   }
 
   updatePerson(id: number, p: { name?: string; avatar?: string; isParent?: boolean }): void {
@@ -140,7 +154,7 @@ export class Dinner {
       fail(400, 'Keep at least one parent');
     }
     this.run('update people set name = ?, avatar = ?, is_parent = ? where id = ?',
-      p.name?.trim() || cur.name, p.avatar?.trim() || cur.avatar, p.isParent === undefined ? cur.is_parent : p.isParent ? 1 : 0, id);
+      p.name?.trim() || cur.name, (p.avatar === cur.avatar ? cur.avatar : emojiOr(p.avatar, cur.avatar)), p.isParent === undefined ? cur.is_parent : p.isParent ? 1 : 0, id);
   }
 
   /** Lost phone / lost card: new card token, and every phone signed in as them is signed out. */
@@ -177,9 +191,10 @@ export class Dinner {
 
   addMeal(m: { name: string; emoji?: string; notes?: string; lastEaten?: Ymd | null }): number {
     const name = m.name?.trim() || fail(400, 'Name is required');
+    const emoji = emojiOr(m.emoji, '🍽️');
     return tx(this.db, () => {
       const id = Number(this.run('insert into meals (name, emoji, notes) values (?, ?, ?)',
-        name, m.emoji?.trim() || '🍽️', m.notes?.trim() ?? '').lastInsertRowid);
+        name, emoji, m.notes?.trim() ?? '').lastInsertRowid);
       if (m.lastEaten) this.logEaten(id, m.lastEaten);
       return id;
     });
@@ -188,7 +203,7 @@ export class Dinner {
   updateMeal(id: number, m: { name?: string; emoji?: string; notes?: string; archived?: boolean; pinnedBy?: number | null }): void {
     const cur = this.one<any>('select * from meals where id = ?', id) ?? fail(404, 'No such meal');
     this.run('update meals set name = ?, emoji = ?, notes = ?, archived = ?, pinned_by = ? where id = ?',
-      m.name?.trim() || cur.name, m.emoji?.trim() || cur.emoji, m.notes ?? cur.notes,
+      m.name?.trim() || cur.name, (m.emoji === cur.emoji ? cur.emoji : emojiOr(m.emoji, cur.emoji)), m.notes ?? cur.notes,
       m.archived === undefined ? cur.archived : m.archived ? 1 : 0,
       m.pinnedBy === undefined ? cur.pinned_by : m.pinnedBy, id);
   }

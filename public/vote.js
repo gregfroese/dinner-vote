@@ -1,6 +1,7 @@
 // The family-member app: swipe to rate this week's ballot (left/right, distance = strength).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, html, render, RATINGS, DAYS, Reason, lastHad, weekLabel, when, untilText, hue } from './common.js';
+import { EmojiPicker } from './emoji.js';
 
 function App() {
   const [st, setSt] = useState({ loading: true });
@@ -68,9 +69,11 @@ function Setup({ onDone }) {
       <p>You'll be the first parent. After this you add the family and print everyone's QR cards.</p></div>
     <form onSubmit=${submit}>
       <label class="field">Your name<input value=${name} onInput=${e => setName(e.target.value)} required autofocus /></label>
-      <label class="field">Your emoji</label>
-      <div class="row" style="margin-top:6px">${['🧔', '👩', '🧑', '👨', '👵', '👴', '🦸', '🐻'].map(a =>
-        html`<button type="button" class="btn ${a === avatar ? 'on' : ''}" style="font-size:22px" onClick=${() => setAvatar(a)}>${a}</button>`)}</div>
+      <div class="field">Your emoji</div>
+      <div class="row" style="margin-top:6px">
+        <${EmojiPicker} kind="people" label="Your emoji" value=${avatar} onChange=${setAvatar} />
+        ${['🧔', '👩', '👨', '👵', '👴', '🦸'].map(a =>
+          html`<button type="button" class="btn ${a === avatar ? 'on' : ''}" style="font-size:22px" aria-label=${`Use ${a}`} onClick=${() => setAvatar(a)}>${a}</button>`)}</div>
       ${err && html`<p class="note" style="color:#b3261e">${err}</p>`}
       <button class="cta">Start</button>
     </form>

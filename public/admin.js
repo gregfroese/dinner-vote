@@ -1,6 +1,7 @@
 // Parent pages: this week's vote & plan, the meal library, the family (QR cards), and settings.
 import { useEffect, useState } from 'preact/hooks';
 import { api, html, render, RATINGS, DAYS, WEEKDAYS, Reason, weekLabel, when, untilText } from './common.js';
+import { EmojiPicker, guessFoodEmoji } from './emoji.js';
 
 const TABS = { week: '🗳️ Week', library: '📚 Library', family: '👪 Family', settings: '⚙️ Settings' };
 
@@ -166,7 +167,8 @@ const sinceText = d => {
 function Library({ say }) {
   const [meals, setMeals] = useState(null);
   const [open, setOpen] = useState(null);
-  const [form, setForm] = useState({ emoji: '', name: '', ago: '' });
+  const blank = { emoji: '🍽️', picked: false, name: '', ago: '' };
+  const [form, setForm] = useState(blank);
   const load = async () => setMeals(await api('GET', '/api/admin/meals'));
   useEffect(() => { load(); }, []);
   if (!meals) return null;
@@ -174,15 +176,16 @@ function Library({ say }) {
   const addMeal = e => {
     e.preventDefault();
     run(() => api('POST', '/api/admin/meals', { name: form.name, emoji: form.emoji, lastEaten: form.ago === '' ? null : isoDaysAgo(Number(form.ago)) }), `Added ${form.name}`);
-    setForm({ emoji: '', name: '', ago: '' });
+    setForm(blank);
   };
   const active = meals.filter(m => !m.archived).length;
   return html`
     <div class="sec"><h3>Add a meal</h3>
       <form onSubmit=${addMeal}>
         <div class="row">
-          <input class="in emoji" placeholder="🍲" value=${form.emoji} onInput=${e => setForm({ ...form, emoji: e.target.value })} />
-          <input class="in" style="flex:1;margin:0" placeholder="Meal name" required value=${form.name} onInput=${e => setForm({ ...form, name: e.target.value })} />
+          <${EmojiPicker} kind="food" label="Meal emoji" value=${form.emoji} onChange=${emoji => setForm({ ...form, emoji, picked: true })} />
+          <input class="in" style="flex:1;margin:0;min-width:0" placeholder="Meal name" required value=${form.name}
+            onInput=${e => { const name = e.target.value; setForm({ ...form, name, emoji: form.picked ? form.emoji : guessFoodEmoji(name) ?? '🍽️' }); }} />
         </div>
         <label class="field">Last had it<select value=${form.ago} onChange=${e => setForm({ ...form, ago: e.target.value })}>
           ${AGO.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
@@ -208,8 +211,8 @@ function MealEditor({ meal, run }) {
   const patch = (b, msg) => run(() => api('PATCH', `/api/admin/meals/${meal.id}`, b), msg);
   return html`<div style="padding:6px 0">
     <div class="row">
-      <input class="in emoji" value=${emoji} onInput=${e => setEmoji(e.target.value)} />
-      <input class="in" style="flex:1;margin:0" value=${name} onInput=${e => setName(e.target.value)} />
+      <${EmojiPicker} kind="food" label=${`Emoji for ${meal.name}`} value=${emoji} onChange=${setEmoji} />
+      <input class="in" style="flex:1;margin:0;min-width:0" value=${name} onInput=${e => setName(e.target.value)} />
       <button class="btn" onClick=${() => patch({ emoji, name }, 'Saved')}>Save</button>
     </div>
     <div class="row" style="margin-top:8px">
@@ -229,7 +232,8 @@ function MealEditor({ meal, run }) {
 function Family({ say }) {
   const [people, setPeople] = useState(null);
   const [open, setOpen] = useState(null);
-  const [form, setForm] = useState({ name: '', avatar: '', isParent: false });
+  const blank = { name: '', avatar: '🙂', isParent: false };
+  const [form, setForm] = useState(blank);
   const load = async () => setPeople(await api('GET', '/api/admin/people'));
   useEffect(() => { load(); }, []);
   if (!people) return null;
@@ -242,10 +246,10 @@ function Family({ say }) {
         ${open === p.id && html`<${PersonEditor} p=${p} run=${run} />`}`)}
     </div>
     <div class="sec"><h3>Add someone</h3>
-      <form onSubmit=${e => { e.preventDefault(); run(() => api('POST', '/api/admin/people', form), `Added ${form.name}. Print their card.`); setForm({ name: '', avatar: '', isParent: false }); }}>
+      <form onSubmit=${e => { e.preventDefault(); run(() => api('POST', '/api/admin/people', form), `Added ${form.name}. Print their card.`); setForm(blank); }}>
         <div class="row">
-          <input class="in emoji" placeholder="🙂" value=${form.avatar} onInput=${e => setForm({ ...form, avatar: e.target.value })} />
-          <input class="in" style="flex:1;margin:0" placeholder="Name" required value=${form.name} onInput=${e => setForm({ ...form, name: e.target.value })} />
+          <${EmojiPicker} kind="people" label="Their emoji" value=${form.avatar} onChange=${avatar => setForm({ ...form, avatar })} />
+          <input class="in" style="flex:1;margin:0;min-width:0" placeholder="Name" required value=${form.name} onInput=${e => setForm({ ...form, name: e.target.value })} />
         </div>
         <label class="row" style="margin-top:10px;font-size:14px"><input type="checkbox" checked=${form.isParent} onChange=${e => setForm({ ...form, isParent: e.target.checked })} /> Parent (can run the vote and the plan)</label>
         <button class="cta">Add</button>
@@ -258,8 +262,8 @@ function PersonEditor({ p, run }) {
   const [avatar, setAvatar] = useState(p.avatar);
   return html`<div style="padding:4px 0 12px">
     <div class="row">
-      <input class="in emoji" value=${avatar} onInput=${e => setAvatar(e.target.value)} />
-      <input class="in" style="flex:1;margin:0" value=${name} onInput=${e => setName(e.target.value)} />
+      <${EmojiPicker} kind="people" label=${`Emoji for ${p.name}`} value=${avatar} onChange=${setAvatar} />
+      <input class="in" style="flex:1;margin:0;min-width:0" value=${name} onInput=${e => setName(e.target.value)} />
       <button class="btn" onClick=${() => run(() => api('PATCH', `/api/admin/people/${p.id}`, { name, avatar }), 'Saved')}>Save</button>
     </div>
     <div class="row" style="margin-top:8px">

@@ -44,6 +44,8 @@ Settings (environment):
 
 In the homelab it runs as the `dinner` Stack on its own LXC, at `https://dinner.int.home.gregfroese.com` (reachable on home Wi-Fi and the tailnet). The image is built by Komodo from a `vX.Y.Z` tag on this repo. See `stacks/dinner/` in gregfroese/infrastructure.
 
+**Releasing:** bump `version` in `package.json`, commit, then push a matching `vX.Y.Z` tag. Komodo builds that tag and deploys it. The running version shows in every page's footer and in `/api/status`, so you can see when a phone has the new code.
+
 `/qr.svg` is the shared "scan to vote" code (no sign-in needed), for a fridge sign or a wall dashboard.
 
 First visit: you're asked to set up the first parent. Then go to **Family**, add everyone, and use **Print all cards + fridge code**.
@@ -85,7 +87,7 @@ automation:
 - `src/domain/`: pure logic with no I/O. `calendar.ts` handles weeks and the schedule, `ballot.ts` the weekly mix, `ranking.ts` the leaderboard and suggested plan.
 - `src/dinner.ts`: everything the app does (people and cards, library, week lifecycle, read models for phones, parents and HA). It's backed by SQLite (`src/db.ts`, built into Node).
 - `src/server.ts`: the HTTP layer (Hono): cookies, parent-only routes, the HA bearer token and printable cards.
-- `public/`: Preact + htm pages served as-is, with no build step. `vote.js` is the swipe screen and `admin.js` the parent pages.
+- `public/`: Preact + htm pages served as-is, with no build step. `vote.js` is the swipe screen, `admin.js` the parent pages, and `emoji.js` the emoji picker (tabs, search, any emoji off the keyboard, a meal emoji guessed from its name).
 - `test/`: `domain.test.ts` and `flow.test.ts` (a whole week through the HTTP API on a fake clock).
 
 Needs Node 24+, which runs the TypeScript directly.
