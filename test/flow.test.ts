@@ -44,6 +44,7 @@ test('a whole week: setup → cards → schedule opens voting → swipe → clos
   assert.equal((await call('GET', '/api/me', { cookie: avaCookie })).json.person.name, 'Ava');
   assert.equal((await call('GET', '/api/admin/overview', { cookie: avaCookie })).status, 403, 'kids are not admins');
   assert.equal((await call('GET', '/join/not-a-card')).location, '/?card=invalid');
+  assert.match((await call('GET', '/qr.svg')).json, /^<svg/, 'the shared vote code needs no sign-in');
   const cards = await call('GET', '/admin/cards', { cookie: momCookie });
   assert.match(cards.json, /<svg/);
 

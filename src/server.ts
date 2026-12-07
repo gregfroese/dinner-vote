@@ -58,6 +58,12 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
     return file(c, join(PUBLIC, rel));
   });
 
+  // The shared "scan to vote" code, for the fridge sign and the Home Assistant wall pane.
+  app.get('/qr.svg', async c => {
+    const svg = await QRCode.toString(`${baseUrl(c)}/`, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
+    return c.body(svg, 200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=3600' });
+  });
+
   /* ---------- identity ---------- */
   app.get('/join/:token', c => {
     const r = dinner.join(c.req.param('token'));

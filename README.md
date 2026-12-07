@@ -42,6 +42,10 @@ Settings (environment):
 | `PORT` / `HOST` | `8080` / `0.0.0.0` | |
 | `DATA_DIR` | `./data` (`/data` in Docker) | The SQLite database lives here. Back up this folder. |
 
+In the homelab it runs as the `dinner` Stack on its own LXC, at `https://dinner.int.home.gregfroese.com` (reachable on home Wi-Fi and the tailnet). The image is built by Komodo from a `vX.Y.Z` tag on this repo. See `stacks/dinner/` in gregfroese/infrastructure.
+
+`/qr.svg` is the shared "scan to vote" code (no sign-in needed), for a fridge sign or a wall dashboard.
+
 First visit: you're asked to set up the first parent. Then go to **Family**, add everyone, and use **Print all cards + fridge code**.
 
 ## Home Assistant
