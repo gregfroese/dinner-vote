@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE: throwaway. Answers: "How should rating this week's dinners feel on a phone?"
+  Three structurally different vote interactions, switchable via ?variant=A|B|C (bottom bar or ← →),
+  plus a Parent view (results → plan → mark eaten) and a Home Assistant card preview.
+  All state is in memory; reload resets.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>PROTOTYPE · Dinner vote</title>
+<style>
+:root{
+  --bg:#fbf7f2;--ink:#2b2420;--mute:#8a7f76;--card:#fff;--line:#eadfd3;--accent:#e2673a;
+  --love:#e8486b;--yes:#2fa86a;--meh:#d99a1e;--nope:#6f7684;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#e6dfd7;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+#app{max-width:430px;margin:0 auto;min-height:100%;background:var(--bg);display:flex;flex-direction:column;padding-bottom:84px;position:relative;overflow-x:hidden}
+
+/* prototype chrome (not part of the design) */
+.pnav{display:flex;align-items:center;gap:4px;padding:6px 8px;background:#1d1a18;color:#cfc6bd;font-size:12px;position:sticky;top:0;z-index:50}
+.pnav b{color:#ffb38f;letter-spacing:.08em;font-size:10px;margin-right:4px}
+.pnav button{padding:5px 9px;border-radius:6px;color:#cfc6bd}
+.pnav button.on{background:#3a3430;color:#fff}
+.pnav select{margin-left:auto;background:#3a3430;color:#fff;border:0;border-radius:6px;padding:4px;font-size:12px}
+.switcher{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:#111;color:#fff;border-radius:999px;padding:6px 8px;box-shadow:0 6px 24px rgba(0,0,0,.35);z-index:60;font-size:13px;white-space:nowrap}
+.switcher button{color:#fff;width:30px;height:30px;border-radius:50%;background:#2a2a2a;font-size:15px}
+.switcher span{padding:0 6px}
+
+/* shared */
+.head{padding:16px 18px 6px}
+.head h1{margin:0;font-size:24px}
+.head p{margin:4px 0 0;color:var(--mute);font-size:14px}
+.prog{display:flex;gap:3px;padding:8px 18px 0}
+.prog i{flex:1;height:5px;border-radius:3px;background:var(--line)}
+.prog i.f{background:var(--accent)}
+.stage{position:relative;flex:1;min-height:430px;margin:26px 18px 0;touch-action:none}
+.mcard{position:absolute;inset:0;background:var(--card);border-radius:22px;box-shadow:0 10px 30px rgba(80,50,20,.15);overflow:hidden;display:flex;flex-direction:column;touch-action:none;user-select:none;will-change:transform}
+.mcard.behind{transform:scale(.95) translateY(14px);opacity:.7}
+.mcard .pic{flex:1;display:grid;place-items:center;font-size:120px;position:relative}
+.mcard .body{padding:14px 18px 18px}
+.mcard h2{margin:0 0 6px;font-size:24px}
+.chip{display:inline-block;font-size:12px;padding:4px 9px;border-radius:999px;background:#f3ebe2;color:#6b5d50;margin:0 4px 4px 0}
+.chip.fav{background:#fde6d9;color:#a2431c}.chip.forgot{background:#e3eefc;color:#2c5aa0}.chip.new{background:#e2f5e9;color:#1d7a46}.chip.pick{background:#f1e5fb;color:#6d3aa0}
+.meta{font-size:13px;color:var(--mute);margin-top:4px}
+.stamp{position:absolute;top:22px;left:50%;transform:translateX(-50%) rotate(-8deg);font-size:30px;font-weight:800;padding:6px 16px;border:4px solid;border-radius:12px;opacity:0;background:rgba(255,255,255,.85);pointer-events:none;white-space:nowrap}
+.rbtns{display:flex;justify-content:center;gap:14px;padding:16px 0 4px}
+.rbtn{width:62px;height:62px;border-radius:50%;background:#fff;box-shadow:0 4px 14px rgba(80,50,20,.15);font-size:28px;display:grid;place-items:center;position:relative}
+.rbtn small{position:absolute;bottom:-18px;font-size:11px;color:var(--mute);white-space:nowrap}
+.rbtn.big{width:72px;height:72px;font-size:34px}
+.edge{position:absolute;font-size:12px;color:var(--mute);font-weight:600;pointer-events:none}
+.done{padding:20px 18px}
+.done h2{margin:0 0 4px}
+.rrow{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fff;border-radius:14px;margin-top:8px}
+.rrow .e{font-size:26px}
+.rrow .n{flex:1;font-weight:600}
+.rrow button{font-size:24px;padding:2px 6px;border-radius:10px;background:#f6efe8}
+.saved{color:var(--yes);font-weight:600;font-size:14px}
+.link{color:var(--accent);font-weight:600;text-decoration:underline}
+
+/* B meter */
+.meter{display:flex;margin:12px 18px 0;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 2px 8px rgba(80,50,20,.08)}
+.meter div{flex:1;text-align:center;padding:8px 0;font-size:13px;font-weight:600;color:var(--mute);transition:background .1s,color .1s}
+.meter div.gap{flex:.5}
+.meter div.on{color:#fff}
+
+/* C bins */
+.cstage{position:relative;height:300px;margin:12px 18px 0;touch-action:none}
+.cstage .mcard .pic{font-size:84px}
+.cstage .mcard h2{font-size:20px}
+.bins{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 18px 0}
+.bin{min-height:104px;border-radius:16px;border:2.5px dashed;padding:8px 10px;background:#fff;transition:transform .1s,background .1s;text-align:left;display:block;width:100%}
+.bin.hot{transform:scale(1.04)}
+.bin .bt{font-weight:700;font-size:15px;display:flex;justify-content:space-between}
+.bin .mini{display:inline-block;font-size:12px;background:#f6efe8;border-radius:8px;padding:2px 6px;margin:4px 3px 0 0}
+
+/* parent */
+.sec{margin:14px 14px 0;background:#fff;border-radius:18px;padding:14px 14px 12px;box-shadow:0 2px 10px rgba(80,50,20,.06)}
+.sec h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.sec h3 small{font-weight:400;color:var(--mute);font-size:12px}
+.who{display:flex;gap:10px}
+.who div{text-align:center;font-size:12px;flex:1}
+.who .av{font-size:30px;width:48px;height:48px;line-height:48px;border-radius:50%;background:#f6efe8;margin:0 auto 3px;position:relative}
+.who .av i{position:absolute;right:-2px;bottom:-2px;font-style:normal;font-size:14px;line-height:18px;width:18px;height:18px;border-radius:50%;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:6px 3px;border-top:1px solid #f1e8df;text-align:center}
+th{font-weight:500;color:var(--mute);font-size:12px;border-top:0}
+td.m{text-align:left}
+td.s{font-weight:700}
+.day{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #f1e8df}
+.day:first-of-type{border-top:0}
+.day .d{width:38px;font-weight:700;color:var(--mute);font-size:13px}
+.day .e{font-size:24px}
+.day .n{flex:1;font-weight:600;font-size:15px}
+.sbtn{font-size:13px;padding:6px 10px;border-radius:10px;background:#f6efe8;font-weight:600}
+.sbtn.on{background:var(--yes);color:#fff}
+.sbtn.off{background:#eee;color:#999}
+.cta{display:block;width:100%;margin-top:10px;padding:13px;border-radius:14px;background:var(--accent);color:#fff;font-weight:700;font-size:16px}
+.cta.ghost{background:#f6efe8;color:var(--ink)}
+.note{font-size:12px;color:var(--mute);margin-top:6px}
+.lib{font-size:13px}
+.lib td{padding:5px 2px}
+
+/* HA */
+.ha{background:#111318;flex:1;padding:14px;color:#e1e1e1;font-family:Roboto,system-ui,sans-serif}
+.hacard{background:#1c1c1e;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 2px 2px rgba(0,0,0,.3)}
+.hacard h4{margin:0 0 10px;font-size:17px;font-weight:500;display:flex;gap:8px;align-items:center}
+.harow{display:flex;gap:12px;align-items:center;padding:7px 0;font-size:15px;color:#cfd2d6}
+.harow .d{width:36px;color:#8f949a;font-size:13px}
+.harow.today{color:#fff;font-weight:600}
+.harow.today .d{color:#03a9f4}
+.harow.ate{opacity:.45;text-decoration:line-through}
+.tonight{text-align:center;padding:22px 10px}
+.tonight .e{font-size:72px}
+.tonight .t{font-size:13px;color:#8f949a;text-transform:uppercase;letter-spacing:.1em}
+.tonight .n{font-size:26px;font-weight:500;margin-top:4px}
+pre{background:#0b0c0f;color:#a8d1a0;font-size:11px;padding:10px;border-radius:8px;overflow:auto;margin:6px 0 0}
+.hatoggle{display:flex;gap:6px;margin-bottom:12px}
+.hatoggle button{flex:1;padding:8px;border-radius:8px;background:#26282d;color:#9aa0a6;font-size:13px}
+.hatoggle button.on{background:#03a9f4;color:#fff}
+.habar{flex:1;height:8px;background:#2f3136;border-radius:4px;overflow:hidden}
+.habar i{display:block;height:100%;background:#03a9f4;border-radius:4px}
+.habar i.ok{background:#4caf50}
+.hasub{font-size:13px;color:#8f949a}
+.big{font-size:34px;font-weight:300;color:#fff;line-height:1}
+.cut{border-top:1px dashed #555;margin:6px 0 2px;font-size:11px;color:#777;text-align:right;padding-top:2px}
+.halabel{font-size:12px;color:#8f949a;margin:16px 2px 4px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* ---------------- sample data ---------------- */
+const FAMILY = [
+  {id:'dad', name:'Dad', av:'🧔', parent:true},
+  {id:'mom', name:'Mom', av:'👩', parent:true},
+  {id:'ava', name:'Ava', av:'👧'},
+  {id:'max', name:'Max', av:'👦'},
+];
+const R = [
+  {v:0, key:'nope', e:'🙅', label:'Nope',    c:'var(--nope)'},
+  {v:1, key:'meh',  e:'😐', label:'Meh',     c:'var(--meh)'},
+  {v:2, key:'yes',  e:'😋', label:'Yes',     c:'var(--yes)'},
+  {v:3, key:'love', e:'😍', label:'Love it', c:'var(--love)'},
+];
+// lastWeeks = weeks since last eaten (null = never), times = times eaten, avg = family avg rating 0..3
+const LIBRARY = [
+  {id:1, n:'Tacos', e:'🌮', lastWeeks:2, times:31, avg:2.8},
+  {id:2, n:'Spaghetti bolognese', e:'🍝', lastWeeks:3, times:27, avg:2.5},
+  {id:3, n:'Butter chicken', e:'🍛', lastWeeks:14, times:9, avg:2.6},
+  {id:4, n:'Homemade pizza', e:'🍕', lastWeeks:1, times:22, avg:2.9},
+  {id:5, n:'Perogies & sausage', e:'🥟', lastWeeks:11, times:15, avg:2.3},
+  {id:6, n:'Shepherd\'s pie', e:'🥧', lastWeeks:19, times:6, avg:2.0},
+  {id:7, n:'Chicken stir-fry', e:'🥡', lastWeeks:4, times:18, avg:2.1},
+  {id:8, n:'Burgers', e:'🍔', lastWeeks:5, times:20, avg:2.7},
+  {id:9, n:'Salmon & rice', e:'🐟', lastWeeks:6, times:12, avg:1.6},
+  {id:10,n:'Ramen night', e:'🍜', lastWeeks:null, times:0, avg:null},
+  {id:11,n:'Pancakes for dinner', e:'🥞', lastWeeks:9, times:7, avg:2.9},
+  {id:12,n:'Chili', e:'🌶️', lastWeeks:8, times:14, avg:2.0},
+  {id:13,n:'Mac & cheese', e:'🧀', lastWeeks:3, times:16, avg:2.4},
+  {id:14,n:'Roast chicken', e:'🍗', lastWeeks:7, times:10, avg:2.2},
+  {id:15,n:'Soup & grilled cheese', e:'🥪', lastWeeks:12, times:8, avg:2.1},
+  {id:16,n:'Lasagna', e:'🫕', lastWeeks:16, times:5, avg:2.6},
+];
+const byId = id => LIBRARY.find(m=>m.id===id);
+// how this week's ballot was assembled (auto-mix + parent picks)
+const BALLOT = [
+  {id:1, why:'fav'}, {id:8, why:'fav'}, {id:2, why:'fav'}, {id:13, why:'fav'},
+  {id:3, why:'forgot'}, {id:16, why:'forgot'}, {id:5, why:'forgot'},
+  {id:10, why:'new'},
+  {id:9, why:'pick', by:'Mom'}, {id:15, why:'pick', by:'Dad'},
+];
+const WHY = {
+  fav:   b=>`<span class="chip fav">⭐ Family favourite</span>`,
+  forgot:b=>`<span class="chip forgot">🕰️ Forgotten favourite</span>`,
+  new:   b=>`<span class="chip new">🆕 Never tried</span>`,
+  pick:  b=>`<span class="chip pick">📌 ${b.by} added this</span>`,
+};
+const DAYS = ['Mon','Tue','Wed','Thu','Fri'];
+const TODAY_IDX = 2; // pretend it's Wednesday for the HA preview once the plan is locked
+
+/* ---------------- state ---------------- */
+const qs = new URLSearchParams(location.search);
+const S = {
+  variant: (qs.get('variant')||'B').toUpperCase(),
+  tab: qs.get('tab')||'vote',
+  me: qs.get('me')||'ava',
+  votes: {},          // votes[personId][mealId] = 0..3
+  deckFor: {},        // deck order (meal ids) per person, for re-rating in C
+  plan: null,         // [{day, id}] once proposed
+  locked: false,
+  eaten: {},          // day -> true/false
+};
+// seed: Dad & Mom have voted, Max is 4 in, Ava hasn't started
+function seed(){
+  const rnd = mulberry(7);
+  for (const p of FAMILY){ S.votes[p.id] = {}; }
+  for (const pid of ['dad','mom']){
+    for (const b of BALLOT){
+      const m = byId(b.id); const base = m.avg ?? 1.8;
+      S.votes[pid][b.id] = Math.max(0, Math.min(3, Math.round(base + (rnd()-.5)*1.6)));
+    }
+  }
+  for (const b of BALLOT.slice(0,4)) S.votes.max[b.id] = Math.max(0, Math.min(3, Math.round((byId(b.id).avg??1.8) + (rnd()-.5)*1.6)));
+}
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+seed();
+
+const myVotes = () => S.votes[S.me];
+const remaining = () => BALLOT.filter(b => myVotes()[b.id] === undefined);
+function setParam(k,v){ qs.set(k,v); history.replaceState(null,'','?'+qs.toString()); }
+
+/* ---------------- rendering ---------------- */
+const app = document.getElementById('app');
+function render(){
+  const me = FAMILY.find(p=>p.id===S.me);
+  app.innerHTML = `
+    <div class="pnav"><b>PROTOTYPE</b>
+      ${['vote','parent','ha'].map(t=>`<button data-tab="${t}" class="${S.tab===t?'on':''}">${{vote:'Vote',parent:'Parent',ha:'HA card'}[t]}</button>`).join('')}
+      <select id="me" title="Who scanned their QR">${FAMILY.map(p=>`<option value="${p.id}" ${p.id===S.me?'selected':''}>as ${p.av} ${p.name}</option>`).join('')}</select>
+    </div>
+    <div id="view" style="flex:1;display:flex;flex-direction:column"></div>
+    ${S.tab==='vote' && qs.has('variant') ? switcherHTML() : ''}`;
+  app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;setParam('tab',S.tab);render();});
+  app.querySelector('#me').onchange=e=>{S.me=e.target.value;setParam('me',S.me);render();};
+  const view = app.querySelector('#view');
+  if (S.tab==='vote') ({A:voteA,B:voteB,C:voteC}[S.variant]||voteB)(view, me);
+  if (S.tab==='parent') parentView(view);
+  if (S.tab==='ha') haView(view);
+  wireSwitcher();
+}
+
+/* ---- variant switcher ---- */
+const VARIANTS = {A:'Four-way swipe', B:'Swipe harder = stronger', C:'Sort into bins'};
+function switcherHTML(){
+  return `<div class="switcher"><button id="vprev">‹</button><span>${S.variant} · ${VARIANTS[S.variant]}</span><button id="vnext">›</button></div>`;
+}
+function cycle(d){ const k=Object.keys(VARIANTS); S.variant=k[(k.indexOf(S.variant)+d+k.length)%k.length]; setParam('variant',S.variant); render(); }
+function wireSwitcher(){
+  const p=app.querySelector('#vprev'), n=app.querySelector('#vnext');
+  if(p){p.onclick=()=>cycle(-1); n.onclick=()=>cycle(1);}
+}
+addEventListener('keydown',e=>{
+  if (S.tab!=='vote' || !qs.has('variant') || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (e.key==='ArrowLeft') cycle(-1); if (e.key==='ArrowRight') cycle(1);
+});
+
+/* ---- shared bits ---- */
+function hue(id){ return (id*67)%360; }
+function cardHTML(b, extraCls=''){
+  const m = byId(b.id);
+  const last = m.lastWeeks==null ? 'Never had it' : m.lastWeeks===1 ? 'Last had: last week' : `Last had: ${m.lastWeeks} weeks ago`;
+  return `<div class="mcard ${extraCls}" data-id="${b.id}">
+    <div class="pic" style="background:linear-gradient(160deg,hsl(${hue(m.id)} 80% 92%),hsl(${hue(m.id)+30} 70% 84%))">${m.e}<div class="stamp"></div></div>
+    <div class="body"><h2>${m.n}</h2>${WHY[b.why](b)}<div class="meta">${last}</div></div>
+  </div>`;
+}
+function headHTML(me){
+  const done = BALLOT.length - remaining().length;
+  return `<div class="head"><h1>Hi ${me.name} ${me.av}</h1><p>Week of Dec 7 · ${BALLOT.length} dinners · voting closes Sun 12:00</p></div>
+    <div class="prog">${BALLOT.map((_,i)=>`<i class="${i<done?'f':''}"></i>`).join('')}</div>`;
+}
+function rate(id, v){ myVotes()[id] = v; }
+function showStamp(card, r, strength){
+  const s = card.querySelector('.stamp');
+  if (!r){ s.style.opacity=0; return; }
+  s.textContent = `${r.e} ${r.label}`; s.style.color=r.c; s.style.borderColor=r.c;
+  s.style.opacity = Math.min(1, strength);
+}
+function drag(el, onMove, onEnd){
+  let sx, sy, on=false;
+  el.addEventListener('pointerdown',e=>{on=true;sx=e.clientX;sy=e.clientY;el.setPointerCapture(e.pointerId);el.style.transition='none';});
+  el.addEventListener('pointermove',e=>{ if(on) onMove(e.clientX-sx, e.clientY-sy, e); });
+  const end=e=>{ if(!on) return; on=false; onEnd(e.clientX-sx, e.clientY-sy, e); };
+  el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end);
+}
+function flyOut(card, dx, dy, then){
+  card.style.transition='transform .28s ease-in, opacity .28s';
+  card.style.transform=`translate(${dx*4}px,${dy*4}px) rotate(${dx/10}deg)`;
+  card.style.opacity=0;
+  setTimeout(then, 260);
+}
+function snapBack(card){
+  card.style.transition='transform .25s cubic-bezier(.2,1.4,.4,1)';
+  card.style.transform=''; showStamp(card,null);
+}
+function doneHTML(){
+  const mv = myVotes();
+  return `<div class="done"><h2>All rated 🎉</h2>
+    <div class="saved">✓ Saved. You can change these until Sun 12:00.</div>
+    <div class="note">Tap a face to change it.</div>
+    ${[...BALLOT].sort((a,b)=>mv[b.id]-mv[a.id]).map(b=>{const m=byId(b.id);return `
+      <div class="rrow"><span class="e">${m.e}</span><span class="n">${m.n}</span><button data-cyc="${b.id}">${R[mv[b.id]].e}</button></div>`}).join('')}
+    <p class="note" style="margin-top:14px">Start over? <a href="#" class="link" id="reset">Clear my votes</a></p>
+  </div>`;
+}
+function wireDone(view){
+  view.querySelectorAll('[data-cyc]').forEach(b=>b.onclick=()=>{const id=+b.dataset.cyc; myVotes()[id]=(myVotes()[id]+1)%4; render();});
+  const r=view.querySelector('#reset'); if(r) r.onclick=e=>{e.preventDefault(); S.votes[S.me]={}; render();};
+}
+
+/* ---- Variant A: four-way swipe ---- */
+function voteA(view, me){
+  const rem = remaining();
+  if (!rem.length){ view.innerHTML = headHTML(me)+doneHTML(); wireDone(view); return; }
+  view.innerHTML = headHTML(me) + `
+    <div class="stage">
+      ${rem[1]?cardHTML(rem[1],'behind'):''}${cardHTML(rem[0])}
+      <span class="edge" style="top:-2px;left:50%;transform:translate(-50%,-100%)">↑ 😍 Love it</span>
+    </div>
+    <div class="rbtns">
+      ${[0,1,2,3].map(v=>`<button class="rbtn ${v===3?'big':''}" data-r="${v}">${R[v].e}<small>${['← Nope','↓ Meh','→ Yes','↑ Love'][v]}</small></button>`).join('')}
+    </div>`;
+  const card = view.querySelector('.mcard:not(.behind)');
+  const id = rem[0].id;
+  const dirOf=(dx,dy)=> Math.abs(dx)>Math.abs(dy) ? (dx>0?R[2]:R[0]) : (dy<0?R[3]:R[1]);
+  drag(card,(dx,dy)=>{
+    card.style.transform=`translate(${dx}px,${dy}px) rotate(${dx/18}deg)`;
+    const d=Math.max(Math.abs(dx),Math.abs(dy));
+    showStamp(card, d>15?dirOf(dx,dy):null, d/90);
+  },(dx,dy)=>{
+    const d=Math.max(Math.abs(dx),Math.abs(dy));
+    if (d<90) return snapBack(card);
+    const r=dirOf(dx,dy); flyOut(card,dx,dy,()=>{rate(id,r.v);render();});
+  });
+  view.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{
+    const r=R[+b.dataset.r]; const v=[[-90,0],[0,90],[90,0],[0,-90]][r.v];
+    showStamp(card,r,1); flyOut(card,v[0],v[1],()=>{rate(id,r.v);render();});
+  });
+}
+
+/* ---- Variant B: one axis, distance = strength ---- */
+function voteB(view, me){
+  const rem = remaining();
+  if (!rem.length){ view.innerHTML = headHTML(me)+doneHTML(); wireDone(view); return; }
+  view.innerHTML = headHTML(me) + `
+    <div class="meter">
+      <div data-m="0">🙅 Nope</div><div data-m="1">😐 Meh</div><div class="gap"></div><div data-m="2">😋 Yes</div><div data-m="3">😍 Love</div>
+    </div>
+    <div class="note" style="text-align:center">Drag right for yes. Drag further for love. Left works the same for meh and nope.</div>
+    <div class="stage" style="margin-top:8px">${rem[1]?cardHTML(rem[1],'behind'):''}${cardHTML(rem[0])}</div>
+    <div class="rbtns">${[0,1,2,3].map(v=>`<button class="rbtn" data-r="${v}">${R[v].e}<small>${R[v].label}</small></button>`).join('')}</div>`;
+  const card = view.querySelector('.mcard:not(.behind)');
+  const id = rem[0].id;
+  const meter = [...view.querySelectorAll('[data-m]')];
+  const zone = dx => dx<-150?R[0] : dx<-45?R[1] : dx>150?R[3] : dx>45?R[2] : null;
+  const lightMeter = r => meter.forEach(m=>{const on=r&&+m.dataset.m===r.v; m.classList.toggle('on',on); m.style.background=on?r.c:'';});
+  drag(card,(dx)=>{
+    card.style.transform=`translate(${dx}px,0) rotate(${dx/22}deg)`;
+    const r=zone(dx); showStamp(card,r,1); lightMeter(r);
+    if (r && navigator.vibrate && card._last!==r.v){ navigator.vibrate(8); }
+    card._last = r?.v;
+  },(dx)=>{
+    const r=zone(dx); lightMeter(null);
+    if(!r) return snapBack(card);
+    flyOut(card,dx,0,()=>{rate(id,r.v);render();});
+  });
+  view.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{
+    const r=R[+b.dataset.r]; showStamp(card,r,1); lightMeter(r);
+    flyOut(card,[-160,-90,90,160][r.v],0,()=>{rate(id,r.v);render();});
+  });
+}
+
+/* ---- Variant C: sort into bins (always see your whole board) ---- */
+function voteC(view, me){
+  const rem = remaining(); const mv = myVotes();
+  const binOrder=[3,2,1,0];
+  view.innerHTML = headHTML(me) + `
+    ${rem.length ? `<div class="cstage">${rem[1]?cardHTML(rem[1],'behind'):''}${cardHTML(rem[0])}</div>
+      <div class="note" style="text-align:center">Drag the card into a box, or tap a box.</div>`
+    : `<div class="done" style="padding-bottom:0"><h2>All sorted 🎉</h2><div class="saved">✓ Saved. Tap a meal in a box to sort it again.</div></div>`}
+    <div class="bins">${binOrder.map(v=>{const r=R[v]; const items=BALLOT.filter(b=>mv[b.id]===v);
+      return `<button class="bin" data-bin="${v}" style="border-color:${r.c}">
+        <div class="bt" style="color:${r.c}"><span>${r.e} ${r.label}</span><span>${items.length||''}</span></div>
+        ${items.map(b=>`<span class="mini" data-back="${b.id}">${byId(b.id).e} ${byId(b.id).n}</span>`).join('')}
+      </button>`}).join('')}</div>`;
+  view.querySelectorAll('[data-back]').forEach(s=>s.onclick=e=>{e.stopPropagation(); delete mv[+s.dataset.back]; render();});
+  if (!rem.length) return;
+  const card = view.querySelector('.mcard:not(.behind)'); const id=rem[0].id;
+  const bins=[...view.querySelectorAll('[data-bin]')];
+  const binAt=(x,y)=>{card.style.visibility='hidden'; const el=document.elementFromPoint(x,y)?.closest('[data-bin]'); card.style.visibility=''; return el;};
+  drag(card,(dx,dy,e)=>{
+    card.style.transform=`translate(${dx}px,${dy}px) scale(${Math.max(.45,1-Math.max(0,dy)/400)})`;
+    const hit=binAt(e.clientX,e.clientY);
+    bins.forEach(b=>{const on=b===hit; b.classList.toggle('hot',on); b.style.background=on?'#fff6ee':'';});
+  },(dx,dy,e)=>{
+    const hit=binAt(e.clientX,e.clientY);
+    if(!hit) return snapBack(card);
+    rate(id,+hit.dataset.bin); render();
+  });
+  bins.forEach(b=>b.onclick=()=>{ rate(id,+b.dataset.bin); render(); });
+}
+
+/* ---------------- Parent view ---------------- */
+function scoreOf(id){
+  let s=0, nopes=0, n=0;
+  for (const p of FAMILY){ const v=S.votes[p.id][id]; if(v!==undefined){ s+=v; n++; if(v===0) nopes++; } }
+  return {s, nopes, n};
+}
+function ranked(){
+  // tie-break: longer since last eaten wins
+  return [...BALLOT].sort((a,b)=>{ const d=scoreOf(b.id).s-scoreOf(a.id).s; return d || ((byId(b.id).lastWeeks??99)-(byId(a.id).lastWeeks??99)); });
+}
+function propose(){ S.plan = ranked().slice(0,5).map((b,i)=>({day:DAYS[i], id:b.id})); S.locked=false; S.eaten={}; }
+function parentView(view){
+  const voted = p => Object.keys(S.votes[p.id]).length===BALLOT.length;
+  const nVoted = FAMILY.filter(voted).length;
+  const rk = ranked();
+  if (!S.plan) propose();
+  const mix = BALLOT.reduce((a,b)=>(a[b.why]=(a[b.why]||0)+1,a),{});
+  view.innerHTML = `
+  <div class="head"><h1>This week 🍽️</h1><p>Week of Dec 7 · voting closes Sun 12:00</p></div>
+  <div class="sec"><h3>Who's voted <small>${nVoted} of ${FAMILY.length}</small></h3>
+    <div class="who">${FAMILY.map(p=>`<div><div class="av">${p.av}<i>${voted(p)?'✅':'⏳'}</i></div>${p.name}</div>`).join('')}</div>
+    <div class="note">Switch "as …" in the top bar and vote as Ava or Max to see the results change.</div>
+  </div>
+
+  <div class="sec"><h3>Ballot <small>auto-mix + your picks</small></h3>
+    <div>${mix.fav?`<span class="chip fav">⭐ ${mix.fav} favourites</span>`:''}${mix.forgot?`<span class="chip forgot">🕰️ ${mix.forgot} forgotten</span>`:''}${mix.new?`<span class="chip new">🆕 ${mix.new} new</span>`:''}${mix.pick?`<span class="chip pick">📌 ${mix.pick} parent picks</span>`:''}</div>
+    <div class="note">Built Thursday night: top-rated meals not eaten in 3+ weeks, plus well-liked meals not eaten in 8+ weeks, plus one never-tried meal, plus anything a parent pinned. Meals eaten last week are left out.</div>
+  </div>
+
+  <div class="sec"><h3>Results</h3>
+    <table><tr><th></th>${FAMILY.map(p=>`<th>${p.av}</th>`).join('')}<th>Score</th></tr>
+    ${rk.map(b=>{const m=byId(b.id); const sc=scoreOf(b.id); return `<tr>
+      <td class="m">${m.e} ${m.n}</td>
+      ${FAMILY.map(p=>{const v=S.votes[p.id][b.id]; return `<td>${v===undefined?'<span style="color:#ccc">·</span>':R[v].e}</td>`}).join('')}
+      <td class="s">${sc.s}${sc.nopes?` <span title="someone said nope" style="font-size:11px">🙅${sc.nopes}</span>`:''}</td></tr>`}).join('')}
+    </table>
+  </div>
+
+  <div class="sec"><h3>Plan ${S.locked?'<small>🔒 locked · on the HA dashboard</small>':'<small>suggested from the votes</small>'}</h3>
+    ${S.plan.map((p,i)=>{const m=byId(p.id); return `<div class="day"><span class="d">${p.day}</span><span class="e">${m.e}</span><span class="n">${m.n}</span>
+      ${S.locked
+        ? `<button class="sbtn ${S.eaten[p.day]===true?'on':S.eaten[p.day]===false?'off':''}" data-eat="${p.day}">${S.eaten[p.day]===true?'✓ Eaten':S.eaten[p.day]===false?'Skipped':'Eaten?'}</button>`
+        : `<button class="sbtn" data-swap="${i}" title="Swap in the next best">⇄</button><button class="sbtn" data-up="${i}" ${i?'':'disabled style="opacity:.3"'}>↑</button>`}
+    </div>`}).join('')}
+    ${S.locked
+      ? `<button class="cta ghost" id="unlock">Unlock & edit</button><div class="note">Tap "Eaten?" after dinner. It records the date and the ballot uses it to find forgotten favourites. Tap again for Skipped. HA can show the same button.</div>`
+      : `<button class="cta" id="lock">Lock plan → send to HA</button><button class="cta ghost" id="repropose">Re-suggest from votes</button>`}
+  </div>
+
+  <div class="sec lib"><h3>Library <small>${LIBRARY.length} meals · + Add</small></h3>
+    <table><tr><th style="text-align:left">Meal</th><th>Last eaten</th><th>Times</th><th>Avg</th></tr>
+    ${[...LIBRARY].sort((a,b)=>(b.lastWeeks??999)-(a.lastWeeks??999)).map(m=>`<tr><td class="m">${m.e} ${m.n}</td><td>${m.lastWeeks===0?'<b>this week</b>':m.lastWeeks==null?'never':m.lastWeeks+'w ago'}</td><td>${m.times}</td><td>${m.avg==null?'–':R[Math.round(m.avg)].e}</td></tr>`).join('')}
+    </table>
+  </div>`;
+  view.querySelectorAll('[data-swap]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.swap; const used=new Set(S.plan.map(p=>p.id));
+    const next=rk.find(x=>!used.has(x.id)); if(next){ S.plan[i].id=next.id; render(); }
+  });
+  view.querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.up; if(!i) return; const t=S.plan[i].id; S.plan[i].id=S.plan[i-1].id; S.plan[i-1].id=t; render();
+  });
+  view.querySelectorAll('[data-eat]').forEach(b=>b.onclick=()=>{
+    const d=b.dataset.eat; const cur=S.eaten[d];
+    S.eaten[d] = cur===undefined?true : cur===true?false : undefined;
+    const m=byId(S.plan.find(p=>p.day===d).id);
+    if (S.eaten[d]===true){ m._prev=m._prev??{lastWeeks:m.lastWeeks,times:m.times}; m.lastWeeks=0; m.times=m._prev.times+1; }
+    else if (m._prev){ m.lastWeeks=m._prev.lastWeeks; m.times=m._prev.times; delete m._prev; }
+    render();
+  });
+  const q=s=>view.querySelector(s);
+  q('#lock')&&(q('#lock').onclick=()=>{S.locked=true;render();});
+  q('#unlock')&&(q('#unlock').onclick=()=>{S.locked=false;render();});
+  q('#repropose')&&(q('#repropose').onclick=()=>{propose();render();});
+}
+
+/* ---------------- Home Assistant preview ---------------- */
+function haView(view){
+  if (!S.plan) propose();
+  const rated = p => Object.keys(S.votes[p.id]).length;
+  const total = BALLOT.length;
+  const nDone = FAMILY.filter(p=>rated(p)===total).length;
+  const ratingsIn = FAMILY.reduce((a,p)=>a+rated(p),0), ratingsAll = FAMILY.length*total;
+  const rk = ranked().slice(0,7);
+  const maxScore = 3*FAMILY.length;
+  const tonight = S.locked ? byId(S.plan[TODAY_IDX].id) : null;
+  const payload = S.locked ? {
+      state: 'locked', week: '2026-12-07',
+      tonight: {day: DAYS[TODAY_IDX], meal: tonight.n, emoji: tonight.e},
+      plan: S.plan.map(p=>({day:p.day, meal:byId(p.id).n, emoji:byId(p.id).e, eaten:S.eaten[p.day]??null})),
+      next_vote_opens: '2026-12-10T18:00',
+    } : {
+      state: 'voting', week: '2026-12-07', closes: '2026-12-06T12:00', closes_in_hours: 3,
+      done: nDone, family: FAMILY.length, ratings_in: ratingsIn, ratings_total: ratingsAll,
+      voters: FAMILY.map(p=>({name:p.name, rated:rated(p), of:total, done:rated(p)===total})),
+      leaderboard: rk.slice(0,5).map(b=>({meal:byId(b.id).n, emoji:byId(b.id).e, score:scoreOf(b.id).s, nopes:scoreOf(b.id).nopes})),
+    };
+  view.innerHTML = `<div class="ha">
+    <div class="hatoggle"><button data-ph="voting" class="${S.locked?'':'on'}">Preview: voting open</button><button data-ph="locked" class="${S.locked?'on':''}">Preview: plan locked</button></div>
+    ${S.locked ? `
+      <div class="hacard tonight"><div class="t">Tonight · ${DAYS[TODAY_IDX]}</div><div class="e">${tonight.e}</div><div class="n">${tonight.n}</div></div>
+      <div class="hacard"><h4>🍽️ Dinner this week</h4>
+        ${S.plan.map((p,i)=>{const m=byId(p.id); return `<div class="harow ${i===TODAY_IDX?'today':''} ${S.eaten[p.day]?'ate':''}"><span class="d">${p.day}</span><span>${m.e}</span><span>${m.n}</span></div>`}).join('')}
+        <div class="hasub" style="margin-top:6px">Next vote opens Thu 6 pm</div>
+      </div>`
+    : `
+      <div class="hacard"><h4>🗳️ Dinner vote <span class="hasub" style="margin-left:auto">closes Sun 12:00 · 3h left</span></h4>
+        <div style="display:flex;align-items:flex-end;gap:12px;margin:4px 0 10px">
+          <span class="big">${nDone}<span style="font-size:18px;color:#8f949a">/${FAMILY.length}</span></span>
+          <span class="hasub" style="flex:1">done · ${Math.round(100*ratingsIn/ratingsAll)}% of all ratings in
+            <div class="habar" style="margin-top:5px"><i style="width:${100*ratingsIn/ratingsAll}%"></i></div></span>
+        </div>
+        ${FAMILY.map(p=>{const r=rated(p), ok=r===total; return `<div class="harow">
+          <span style="font-size:22px">${p.av}</span><span style="width:40px">${p.name}</span>
+          <span class="habar"><i class="${ok?'ok':''}" style="width:${100*r/total}%"></i></span>
+          <span style="width:74px;text-align:right" class="${ok?'':'hasub'}">${ok?'✅ done':r?`${r}/${total}`:'⏰ not yet'}</span>
+        </div>`}).join('')}
+      </div>
+      <div class="hacard"><h4>🏆 Leading so far</h4>
+        ${rk.map((b,i)=>{const m=byId(b.id), sc=scoreOf(b.id); return `${i===5?'<div class="cut">plan cutoff (5 nights)</div>':''}
+          <div class="harow" style="${i>=5?'opacity:.45':''}">
+            <span style="width:16px;color:#8f949a">${i+1}</span><span>${m.e}</span><span style="width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.n}</span>
+            <span class="habar"><i style="width:${100*sc.s/maxScore}%;background:#ff9800"></i></span>
+            <span style="width:34px;text-align:right">${sc.s}${sc.nopes?'<span title="nopes" style="font-size:11px">🙅</span>':''}</span>
+          </div>`}).join('')}
+        <div class="hasub" style="margin-top:4px">Scores: Nope 0 · Meh 1 · Yes 2 · Love 3, summed across everyone</div>
+      </div>
+      <div class="hacard" style="text-align:center"><div style="display:inline-grid;grid-template-columns:repeat(9,10px);gap:2px;padding:8px;background:#fff;border-radius:6px">${Array.from({length:81},(_,i)=>`<i style="width:10px;height:10px;background:${(i*37+i%7*11)%5<2||[0,1,2,9,11,18,19,20,6,7,8,15,17,24,25,26,54,55,56,63,65,72,73,74].includes(i)?'#000':'#fff'}"></i>`).join('')}</div>
+        <div class="harow" style="justify-content:center">Scan to vote (fridge QR)</div></div>
+    `}
+    <div class="halabel">Switch "as …" in the top bar and rate a few meals on the Vote tab. The progress bars here update.</div>
+    <div class="halabel">What HA reads: <code>GET /api/ha/summary</code> (REST sensor, every 5 min)</div>
+    <pre>${JSON.stringify(payload,null,2)}</pre>
+    <div class="halabel">configuration.yaml</div>
+    <pre>rest:
+  - resource: http://dinner.lan/api/ha/summary
+    headers: { Authorization: !secret dinner_token }
+    scan_interval: 300
+    sensor:
+      - name: Dinner
+        value_template: "{{ value_json.tonight.meal if value_json.state == 'locked' else value_json.done ~ '/' ~ value_json.family ~ ' voted' }}"
+        json_attributes: [state, tonight, plan, done, family, ratings_in, ratings_total, voters, leaderboard, closes_in_hours]</pre>
+    <div class="halabel">Bonus automation: nudge stragglers 3h before close</div>
+    <pre>automation:
+  - alias: Dinner vote nudge
+    trigger: { platform: time, at: "09:00" }
+    condition: "{{ now().weekday() == 6 and state_attr('sensor.dinner','state') == 'voting' }}"
+    action:
+      - repeat:
+          for_each: "{{ state_attr('sensor.dinner','voters') | rejectattr('done') | map(attribute='name') | list }}"
+          sequence:
+            - action: notify.notify   # or a per-person phone / Alexa / TTS
+              data: { message: "{{ repeat.item }}, dinner vote closes at noon 🍽️" }</pre>
+  </div>`;
+  view.querySelectorAll('[data-ph]').forEach(b=>b.onclick=()=>{ S.locked = b.dataset.ph==='locked'; render(); });
+}
+
+render();
+</script>
+</body>
+</html>
