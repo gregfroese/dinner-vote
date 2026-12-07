@@ -48,6 +48,10 @@ body{padding-bottom:70px}
 .qbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .banner{margin:10px 14px 0;padding:12px 14px;border-radius:14px;background:#fff1cc;display:flex;align-items:center;gap:8px;font-weight:600}
 .banner span{flex:1}
+.fchips{display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:2px;scrollbar-width:none}
+.fchips button{flex:none;padding:7px 11px;border-radius:999px;background:#fff;border:1px solid var(--line);font-weight:600;font-size:13px}
+.fchips button.on{background:var(--ink);color:#fff;border-color:var(--ink)}.fchips small{opacity:.6;font-weight:400}
+.tile{position:relative}.tile .rank{position:absolute;top:4px;left:6px;font-size:16px}
 .counter{font-size:12px;color:var(--mute);margin-top:6px}
 `;
 document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
@@ -155,26 +159,53 @@ function KidA({ me, lib, sug, reload, say }) {
     </div></div>`}`;
 }
 
-// B: one box does both: type to find a meal; if it isn't there, suggest what you typed.
+// B: one box does both: type to find a meal; if it isn't there, suggest what you typed. Chips filter the tiles.
+const FILTERS = {
+  all: ['All', ms => [...ms].sort((a, b) => a.name.localeCompare(b.name))],
+  fav: ['😍 Favourites', ms => ms.filter(m => m.fav).sort((a, b) => a.favRank - b.favRank)],
+  forgotten: ['🕰️ Forgotten', ms => ms.filter(m => m.forgotten).sort((a, b) => b.daysSince - a.daysSince)],
+  lately: ['🕐 Had lately', ms => ms.filter(m => m.daysSince !== null && m.daysSince < 28).sort((a, b) => a.daysSince - b.daysSince)],
+  never: ['✨ Never tried', ms => ms.filter(m => m.daysSince === null)],
+  ideas: ['💡 Family ideas', ms => ms.filter(m => m.addedBy)],
+};
+const FILTER_NOTE = {
+  fav: 'What the family rates highest.',
+  forgotten: 'Liked, but we haven\'t had them in 2+ months.',
+  lately: 'Had in the last 4 weeks.',
+  never: 'In the library, but we\'ve never had them.',
+  ideas: 'Added because someone suggested them.',
+};
+const sub = m => (m.daysSince === null ? 'Never had it' : m.daysSince < 7 ? 'This week' : `${Math.round(m.daysSince / 7)} weeks ago`);
+
 function KidB({ me, lib, sug, reload, say }) {
   const [q, setQ] = useState('');
+  const [f, setF] = useState('all');
   const [suggesting, setSuggesting] = useState(false);
-  const shown = q ? lib.meals.filter(m => matches(q, { meals: [m], archived: [] }).length || m.name.toLowerCase().includes(q.toLowerCase())) : lib.meals;
+  const searching = q.trim() !== '';
+  const pool = searching ? lib.meals : FILTERS[f][1](lib.meals);
+  const shown = searching
+    ? FILTERS.all[1](pool.filter(m => matches(q, { meals: [m], archived: [] }).length || m.name.toLowerCase().includes(q.toLowerCase())))
+    : pool;
   const exact = lib.meals.some(m => m.name.toLowerCase() === q.trim().toLowerCase());
+  const counts = Object.fromEntries(Object.entries(FILTERS).map(([k, [, fn]]) => [k, fn(lib.meals).length]));
   return html`
     <${Head} title="Our meals 📚" />
     <div class="pad" style="padding-top:4px">
       <input class="bigsearch" placeholder="🔎 Find a meal, or suggest one…" value=${q} onInput=${e => { setQ(e.target.value); setSuggesting(false); }} />
+      ${!suggesting && html`<div class="fchips">${Object.entries(FILTERS).map(([k, [label]]) => (k === 'all' || counts[k] > 0) && html`
+        <button class=${!searching && f === k ? 'on' : ''} onClick=${() => { setF(k); setQ(''); }}>${label}${k !== 'all' ? html` <small>${counts[k]}</small>` : ''}</button>`)}</div>`}
+      ${!searching && !suggesting && FILTER_NOTE[f] && html`<div class="note" style="margin:2px 2px 0">${FILTER_NOTE[f]}</div>`}
       ${suggesting
         ? html`<div class="sec" style="margin:10px 0 0"><h3>Suggest it <button class="btn" onClick=${() => setSuggesting(false)}>Cancel</button></h3>
             <${SuggestForm} key=${q} lib=${lib} sug=${sug} me=${me} say=${say} startName=${q} onSent=${() => { setQ(''); setSuggesting(false); reload(); }} /></div>`
         : html`<div class="tiles" style="margin-top:10px">
-            ${shown.map(m => html`<div class="tile"><div class="e">${m.emoji}</div><div class="n">${m.name}</div>
-              <div class="w">${m.addedBy ? `💡 ${m.addedBy}'s idea` : lastHad(m.daysSince).replace('Last had: ', '')}</div></div>`)}
-            ${q.trim() && !exact && html`<div class="tile sug" onClick=${() => setSuggesting(true)}><div class="e">💡</div>
+            ${shown.map(m => html`<div class="tile">${f === 'fav' && !searching && m.favRank < 3 ? html`<div class="rank">${['🥇', '🥈', '🥉'][m.favRank]}</div>` : ''}
+              <div class="e">${m.emoji}</div><div class="n">${m.name}</div>
+              <div class="w">${m.addedBy && f === 'ideas' ? `💡 ${m.addedBy}'s idea` : sub(m)}</div></div>`)}
+            ${searching && !exact && html`<div class="tile sug" onClick=${() => setSuggesting(true)}><div class="e">💡</div>
               <div class="n">Suggest “${q.trim()}”</div><div class="w">${shown.length ? 'Not what you meant?' : 'Not in the library yet'}</div></div>`}
           </div>
-          ${!q && html`<div class="note center" style="margin-top:10px">Can't find it? Type it above and tap 💡 to suggest it.</div>`}`}
+          ${!searching && html`<div class="note center" style="margin-top:10px">Can't find it? Type it above and tap 💡 to suggest it.</div>`}`}
     </div>
     ${sug.mine.length > 0 && html`<div class="sec"><h3>My ideas</h3>${sug.mine.map(s => html`<${StatusRow} s=${s} />`)}</div>`}`;
 }

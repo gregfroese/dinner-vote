@@ -141,11 +141,23 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
       { id: sugId++, by: leo.id, byName: leo.name, name: 'Beef stroganoff', emoji: '🍲', note: 'grandma makes it', status: 'waiting', at: day(0.2) });
   };
   seed();
-  const libFor = () => dinner.meals({ includeArchived: true }).map(m => ({
-    id: m.id, name: m.name, emoji: m.emoji, archived: m.archived,
-    daysSince: m.lastEaten ? Math.round((Date.now() - new Date(m.lastEaten + 'T12:00').getTime()) / 86400e3) : null,
-    addedBy: sugs.find(x => x.status === 'added' && x.name.toLowerCase() === m.name.toLowerCase())?.byName ?? null,
-  }));
+  // Kids get filter flags and an order, never the ratings themselves. PROTOTYPE: the demo has no past weeks, so the
+  // open vote's averages stand in for history where a meal has none.
+  const libFor = () => {
+    const open = new Map<number, number | null>((dinner.adminView().upcoming?.results ?? []).map((r: any) => [r.mealId, r.avg]));
+    const rows = dinner.meals({ includeArchived: true }).map(m => {
+      const daysSince = m.lastEaten ? Math.round((Date.now() - new Date(m.lastEaten + 'T12:00').getTime()) / 86400e3) : null;
+      const avg = m.avg ?? open.get(m.id) ?? null;
+      return {
+        id: m.id, name: m.name, emoji: m.emoji, archived: m.archived, daysSince, avg,
+        addedBy: sugs.find(x => x.status === 'added' && x.name.toLowerCase() === m.name.toLowerCase())?.byName ?? null,
+        fav: avg !== null && avg >= 2,
+        forgotten: m.timesEaten > 0 && daysSince !== null && daysSince >= 56 && (avg ?? 1.5) >= 1.5,
+      };
+    });
+    const favOrder = rows.filter(r => r.fav).sort((a, b) => b.avg! - a.avg!).map(r => r.id);
+    return rows.map(({ avg, ...r }) => ({ ...r, favRank: r.fav ? favOrder.indexOf(r.id) : null }));
+  };
   app.use('/api/proto/*', auth);
   app.get('/api/proto/library', c => {
     const all = libFor();
