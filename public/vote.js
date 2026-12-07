@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, html, render, RATINGS, DAYS, Reason, lastHad, weekLabel, when, untilText, hue } from './common.js';
 import { EmojiPicker } from './emoji.js';
+import { Library } from './library.js';
 
 function App() {
   const [st, setSt] = useState({ loading: true });
@@ -17,6 +18,13 @@ function App() {
     }
   };
   useEffect(() => { load(); }, []);
+  // #library is the library screen; Back (or the phone's back button) returns to the vote.
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const f = () => { setHash(location.hash); scrollTo(0, 0); };
+    addEventListener('hashchange', f);
+    return () => removeEventListener('hashchange', f);
+  }, []);
   // Pick up changes (voting opened/closed, plan locked) when the phone comes back to the tab.
   useEffect(() => {
     const f = () => document.visibilityState === 'visible' && load();
@@ -40,6 +48,7 @@ function App() {
   if (st.loading) body = html`<div class="empty"><div class="big">🍽️</div></div>`;
   else if (st.error) body = html`<${Empty} icon="😵" title="Something went wrong" text=${st.error} />`;
   else if (st.signedOut) body = st.setUp ? html`<${ScanCard} />` : html`<${Setup} onDone=${load} />`;
+  else if (hash === '#library') body = html`<${Library} me=${st.me.person} say=${say} />`;
   else body = html`<${Home} me=${st.me} rate=${rate} />`;
 
   return html`${body}${toast && html`<div class="toast">${toast}</div>`}`;
@@ -82,8 +91,11 @@ function Setup({ onDone }) {
 
 function Home({ me, rate }) {
   const { person, vote, thisWeek } = me;
+  const [ideas, setIdeas] = useState(0);
+  useEffect(() => { if (person.isParent) api('GET', '/api/suggestions').then(s => setIdeas(s.waiting)).catch(() => {}); }, []);
   const head = sub => html`<div class="head"><div><h1>Hi ${person.name} ${person.avatar}</h1><p>${sub}</p></div>
-    ${person.isParent && html`<a class="toplink" href="/admin">Parent ⚙️</a>`}</div>`;
+    <div class="toplinks"><a class="toplink" href="#library">📚 Library</a>
+    ${person.isParent && html`<a class="toplink" href="/admin">Parent ⚙️${ideas > 0 && html`<span class="count" aria-label=${`${ideas} ideas waiting`}>${ideas}</span>`}</a>`}</div></div>`;
 
   if (vote && vote.status === 'voting') {
     const left = vote.items.filter(i => i.rating === null);

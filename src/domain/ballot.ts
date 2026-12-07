@@ -36,6 +36,10 @@ export type BallotItem = { mealId: number; reason: Reason; pickedBy: number | nu
 /** Unknown ratings count as a lukewarm 1.5 so new meals neither win nor vanish. */
 const score = (m: MealStat) => m.avg ?? 1.5;
 
+/** A forgotten favourite: eaten before, liked well enough, and not had for `forgottenDays`. Ballots and the library share this rule. */
+export const isForgottenFavourite = (m: Pick<MealStat, 'timesEaten' | 'daysSince' | 'avg'>, cfg: Pick<BallotConfig, 'forgottenDays'>) =>
+  m.timesEaten > 0 && (m.daysSince ?? 0) >= cfg.forgottenDays && (m.avg ?? 1.5) >= 1.5;
+
 /** Deterministic per-week tie-breaker so equal meals rotate between weeks. */
 function jitter(id: number, seed: number): number {
   let h = (id * 2654435761 + seed * 40503) >>> 0;
@@ -59,7 +63,7 @@ export function buildBallot(meals: MealStat[], cfg: BallotConfig, seed: number):
   for (const m of meals.filter(m => m.pinnedBy !== null)) add(m, 'pick');
 
   meals
-    .filter(m => free(m) && m.timesEaten > 0 && (m.daysSince ?? 0) >= cfg.forgottenDays && score(m) >= 1.5)
+    .filter(m => free(m) && isForgottenFavourite(m, cfg))
     .sort(byBest).slice(0, cfg.forgot).forEach(m => add(m, 'forgot'));
 
   meals

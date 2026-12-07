@@ -5,7 +5,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import QRCode from 'qrcode';
-import { AppError, Dinner, type Person } from './dinner.ts';
+import { AppError, Dinner, SUGGESTION_LIMIT, type Person } from './dinner.ts';
 
 const COOKIE = 'dinner_session';
 const ROOT = join(import.meta.dirname, '..');
@@ -94,6 +94,8 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
 
   app.use('/api/me', auth);
   app.use('/api/votes', auth);
+  app.use('/api/library', auth);
+  app.use('/api/suggestions', auth);
   app.use('/api/admin/*', auth, parentOnly);
   app.use('/admin/*', auth, parentOnly);
 
@@ -115,6 +117,12 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
     dinner.vote(c.get('person').id, Number(b.mealId), b.rating);
     return ok(c);
   });
+
+  app.get('/api/library', c => c.json(dinner.library()));
+  app.get('/api/suggestions', c => c.json({
+    mine: dinner.mySuggestions(c.get('person').id), limit: SUGGESTION_LIMIT, waiting: dinner.waitingSuggestions(),
+  }));
+  app.post('/api/suggestions', async c => c.json(dinner.suggest(c.get('person'), await body(c))));
 
   /* ---------- parents ---------- */
   app.get('/api/admin/overview', c => c.json(dinner.adminView()));
@@ -154,6 +162,11 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
   });
   app.post('/api/admin/meals/:id/eaten', async c => { dinner.logEaten(id(c), (await body(c)).date); return ok(c); });
 
+  app.get('/api/admin/suggestions', c => c.json(dinner.suggestionQueue()));
+  app.post('/api/admin/suggestions/:id/:action{add|restore|decline}', async c => {
+    dinner.decideSuggestion(id(c), c.req.param('action') as 'add' | 'restore' | 'decline', await body(c));
+    return ok(c);
+  });
   app.get('/api/admin/people', c => c.json(dinner.people().map(({ cardToken, ...p }) => p)));
   app.post('/api/admin/people', async c => c.json(dinner.addPerson(await body(c))));
   app.patch('/api/admin/people/:id', async c => { dinner.updatePerson(id(c), await body(c)); return ok(c); });

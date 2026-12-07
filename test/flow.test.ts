@@ -186,3 +186,95 @@ test("this week's plan stays off next week's ballot even before anyone taps Eate
   assert.ok(ballot.has(ids[3]), 'the skipped night does not count as eaten');
   assert.equal(ballot.size, 13);
 });
+
+test('family members browse the library and suggest meals; parents add, bring back or decline them', async () => {
+  const { dinner, call, setNow } = setup(new Date(2026, 11, 2, 10)); // Wed Dec 2
+  const mom = (await call('POST', '/api/setup', { body: { name: 'Mom', avatar: '👩' } })).cookie!;
+  for (const name of ['Ava', 'Leo']) await call('POST', '/api/admin/people', { cookie: mom, body: { name } });
+  const person = (n: string) => dinner.people().find(p => p.name === n)!;
+  const ava = (await call('GET', `/join/${person('Ava').cardToken}`)).cookie!;
+  const leo = (await call('GET', `/join/${person('Leo').cardToken}`)).cookie!;
+  await call('POST', '/api/admin/meals', { cookie: mom, body: { name: 'Tacos', emoji: '🌮', lastEaten: '2026-11-20' } });
+  const strog = (await call('POST', '/api/admin/meals', { cookie: mom, body: { name: 'Beef stroganoff', emoji: '🍲', lastEaten: '2026-03-01' } })).json.id;
+  await call('PATCH', `/api/admin/meals/${strog}`, { cookie: mom, body: { archived: true } });
+
+  // Everyone can browse: meals and when we last had them, never ratings; archived meals only as "resting" names.
+  const lib = await call('GET', '/api/library', { cookie: ava });
+  assert.equal(lib.status, 200);
+  assert.deepEqual(lib.json.meals.map((m: any) => m.name), ['Tacos']);
+  assert.deepEqual(lib.json.resting.map((m: any) => m.name), ['Beef stroganoff']);
+  assert.equal(lib.json.meals[0].daysSince, 12);
+  assert.doesNotMatch(JSON.stringify(lib.json), /avg|timesEaten|rating/, 'no ratings leave the server');
+  assert.equal((await call('GET', '/api/library')).status, 401);
+
+  // A kid can have three suggestions waiting; the fourth is refused.
+  const sug = (cookie: string, body: object) => call('POST', '/api/suggestions', { cookie, body });
+  assert.equal((await sug(ava, { name: 'chikin nugets', emoji: '🍗', note: 'like at school' })).status, 200);
+  assert.equal((await sug(ava, { name: 'Dumplings' })).status, 200);
+  assert.equal((await sug(ava, { name: 'stroganoff' })).status, 200);
+  const fourth = await sug(ava, { name: 'Ice cream' });
+  assert.equal(fourth.status, 400);
+  assert.match(fourth.json.error, /3 ideas waiting/);
+  assert.equal((await sug(ava, { name: '   ' })).status, 400);
+  assert.equal((await sug(leo, { name: 'Pizza', emoji: 'pizza' })).status, 400, 'emoji is checked');
+  let mine = (await call('GET', '/api/suggestions', { cookie: ava })).json;
+  assert.equal(mine.limit, 3);
+  assert.equal(mine.waiting, 3);
+  assert.deepEqual(mine.mine.map((s: any) => [s.name, s.status]), [['stroganoff', 'waiting'], ['Dumplings', 'waiting'], ['chikin nugets', 'waiting']]);
+
+  // A parent's own suggestion goes straight into the library, credited to them.
+  const own = await sug(mom, { name: 'Fish tacos', emoji: '🐟' });
+  assert.equal(own.json.status, 'added');
+  assert.equal((await call('GET', '/api/library', { cookie: leo })).json.meals.find((m: any) => m.name === 'Fish tacos').suggestedBy, 'Mom');
+
+  // Parents see the queue, oldest first; kids can't.
+  assert.equal((await call('GET', '/api/admin/suggestions', { cookie: ava })).status, 403);
+  const q = (await call('GET', '/api/admin/suggestions', { cookie: mom })).json;
+  assert.deepEqual(q.waiting.map((s: any) => s.name), ['chikin nugets', 'Dumplings', 'stroganoff']);
+  assert.equal(q.waiting[0].note, 'like at school');
+  assert.equal(q.waiting[0].by.name, 'Ava');
+
+  // Add, with the name fixed, and put it on the next ballot as Ava's pick.
+  const [nuggets, dumplings, strogSug] = q.waiting.map((s: any) => s.id);
+  assert.equal((await call('POST', `/api/admin/suggestions/${nuggets}/add`, { cookie: mom, body: { name: 'Chicken nuggets', emoji: '🍗', ballot: true } })).status, 200);
+  assert.equal((await call('POST', `/api/admin/suggestions/${nuggets}/add`, { cookie: mom, body: {} })).status, 409, 'already decided');
+  const added = (await call('GET', '/api/admin/meals', { cookie: mom })).json.find((m: any) => m.name === 'Chicken nuggets');
+  assert.equal(added.pinnedBy, person('Ava').id);
+  const libNow = (await call('GET', '/api/library', { cookie: ava })).json;
+  assert.equal(libNow.meals.find((m: any) => m.name === 'Chicken nuggets').suggestedBy, 'Ava');
+
+  // Bring back the archived meal instead of adding a second one.
+  assert.equal((await call('POST', `/api/admin/suggestions/${strogSug}/restore`, { cookie: mom, body: { mealId: strog } })).status, 200);
+  const meals = (await call('GET', '/api/admin/meals', { cookie: mom })).json;
+  assert.equal(meals.filter((m: any) => /stroganoff/i.test(m.name)).length, 1);
+  assert.equal(meals.find((m: any) => m.id === strog).archived, false);
+
+  // Decline with a reason only Ava sees.
+  await sug(leo, { name: 'Candy' });
+  assert.equal((await call('POST', `/api/admin/suggestions/${dumplings}/decline`, { cookie: mom, body: { reason: 'Maybe next month' } })).status, 200);
+  mine = (await call('GET', '/api/suggestions', { cookie: ava })).json;
+  assert.deepEqual(mine.mine.map((s: any) => [s.name, s.status]),
+    [['Beef stroganoff', 'added'], ['Dumplings', 'declined'], ['Chicken nuggets', 'added']], 'newest first; shown as the meal it became');
+  assert.equal(mine.mine.find((s: any) => s.status === 'declined').reason, 'Maybe next month');
+  assert.equal(mine.mine.find((s: any) => s.name === 'Chicken nuggets').onBallot, true);
+  assert.doesNotMatch(JSON.stringify((await call('GET', '/api/suggestions', { cookie: leo })).json), /Maybe next month/);
+  assert.equal(mine.waiting, 1, "Leo's candy is still waiting");
+  assert.equal((await sug(ava, { name: 'Ice cream' })).status, 200, 'room again once a parent has looked');
+
+  // Home Assistant can nudge a parent.
+  const ha = (await call('GET', '/api/ha/summary', { auth: `Bearer ${dinner.settings().haToken}` })).json;
+  assert.equal(ha.suggestions_waiting, 2);
+
+  // The next ballot carries Ava's idea as her pick.
+  setNow(new Date(2026, 11, 3, 18, 1)); // Thu, just after voting opens on the default schedule
+  await call('POST', '/api/admin/weeks/open', { cookie: mom });
+  const item = (await call('GET', '/api/me', { cookie: ava })).json.vote.items.find((i: any) => i.meal.name === 'Chicken nuggets');
+  assert.equal(item.reason, 'pick');
+  assert.equal(item.pickedBy, 'Ava');
+
+  // Removing someone drops their waiting suggestions; meals added from them stay, without the credit.
+  await call('DELETE', `/api/admin/people/${person('Ava').id}`, { cookie: mom });
+  assert.deepEqual((await call('GET', '/api/admin/suggestions', { cookie: mom })).json.waiting.map((s: any) => s.name), ['Candy']);
+  const kept = (await call('GET', '/api/library', { cookie: leo })).json.meals.find((m: any) => m.name === 'Chicken nuggets');
+  assert.equal(kept.suggestedBy, null);
+});

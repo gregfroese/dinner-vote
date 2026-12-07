@@ -9,6 +9,7 @@ import {
 } from './domain/calendar.ts';
 import { buildBallot, DEFAULT_BALLOT, type BallotConfig, type MealStat, type Reason } from './domain/ballot.ts';
 import { isRating, proposePlan, rank, type Ranked } from './domain/ranking.ts';
+import { libraryFlags } from './domain/library.ts';
 
 export class AppError extends Error {
   status: number;
@@ -28,9 +29,20 @@ export type Settings = {
 };
 
 export type Person = { id: number; name: string; avatar: string; isParent: boolean };
-export type Meal = { id: number; name: string; emoji: string; notes: string; archived: boolean; pinnedBy: number | null };
+export type Meal = { id: number; name: string; emoji: string; notes: string; archived: boolean; pinnedBy: number | null; suggestedBy: number | null };
 export type MealWithStats = Meal & { lastEaten: Ymd | null; timesEaten: number; avg: number | null };
 type WeekRow = { id: number; start_date: Ymd; status: 'voting' | 'closed' | 'locked'; closes_at: string };
+
+export type Suggestion = {
+  id: number; name: string; emoji: string; note: string; status: 'waiting' | 'added' | 'declined';
+  reason: string | null; mealId: number | null; onBallot: boolean; createdAt: string; decidedAt: string | null;
+  by: { id: number; name: string; avatar: string };
+};
+/** How many suggestions a kid can have waiting at once. */
+export const SUGGESTION_LIMIT = 3;
+/** Decided suggestions stay listed this long. */
+const DECIDED_DAYS = 30;
+const text = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
 const newToken = () => randomBytes(24).toString('base64url');
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -190,16 +202,16 @@ export class Dinner {
       order by m.archived, lower(m.name)`, asOf)
       .map(r => ({
         id: r.id, name: r.name, emoji: r.emoji, notes: r.notes, archived: !!r.archived, pinnedBy: r.pinned_by,
-        lastEaten: r.last_eaten, timesEaten: r.times, avg: r.avg,
+        suggestedBy: r.suggested_by, lastEaten: r.last_eaten, timesEaten: r.times, avg: r.avg,
       }));
   }
 
-  addMeal(m: { name: string; emoji?: string; notes?: string; lastEaten?: Ymd | null }): number {
+  addMeal(m: { name: string; emoji?: string; notes?: string; lastEaten?: Ymd | null; suggestedBy?: number }): number {
     const name = m.name?.trim() || fail(400, 'Name is required');
     const emoji = emojiOr(m.emoji, '🍽️');
     return tx(this.db, () => {
-      const id = Number(this.run('insert into meals (name, emoji, notes) values (?, ?, ?)',
-        name, emoji, m.notes?.trim() ?? '').lastInsertRowid);
+      const id = Number(this.run('insert into meals (name, emoji, notes, suggested_by) values (?, ?, ?, ?)',
+        name, emoji, m.notes?.trim() ?? '', m.suggestedBy ?? null).lastInsertRowid);
       if (m.lastEaten) this.logEaten(id, m.lastEaten);
       return id;
     });
@@ -218,6 +230,102 @@ export class Dinner {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Date must be YYYY-MM-DD');
     this.one('select 1 from meals where id = ?', mealId) ?? fail(404, 'No such meal');
     this.run('insert into history (meal_id, eaten_on) values (?, ?)', mealId, date);
+  }
+
+  /* ---------------- the library for everyone, and suggestions ---------------- */
+
+  /** What any family member sees: meals, when we last had them, and filter flags. Never ratings. */
+  library() {
+    const today = this.today();
+    const all = this.meals({ includeArchived: true });
+    const names = new Map(this.all<any>('select id, name from people').map(p => [p.id as number, p.name as string]));
+    const live = all.filter(m => !m.archived).map(m => ({ ...m, daysSince: m.lastEaten ? daysBetween(m.lastEaten, today) : null }));
+    const flags = libraryFlags(live, this.settings().ballot);
+    return {
+      meals: live.map(m => ({
+        id: m.id, name: m.name, emoji: m.emoji, daysSince: m.daysSince, ...flags.get(m.id)!,
+        suggestedBy: m.suggestedBy === null ? null : names.get(m.suggestedBy) ?? null,
+      })),
+      // Archived meals, only so "already in the library" hints can offer to bring one back.
+      resting: all.filter(m => m.archived).map(({ id, name, emoji }) => ({ id, name, emoji })),
+    };
+  }
+
+  private suggestionsWhere(where: string, ...p: SQLInputValue[]): Suggestion[] {
+    return this.all<any>(`select s.*, p.name as p_name, p.avatar as p_avatar from suggestions s join people p on p.id = s.person_id
+      where ${where}`, ...p).map(r => ({
+      id: r.id, name: r.name, emoji: r.emoji, note: r.note, status: r.status, reason: r.reason, mealId: r.meal_id,
+      onBallot: !!r.on_ballot, createdAt: r.created_at, decidedAt: r.decided_at, by: { id: r.person_id, name: r.p_name, avatar: r.p_avatar },
+    }));
+  }
+  private decidedSince() { return new Date(this.now().getTime() - DECIDED_DAYS * 86400e3).toISOString(); }
+
+  waitingSuggestions(): number {
+    return this.one<any>("select count(*) as n from suggestions where status = 'waiting'")!.n;
+  }
+
+  /** A family member's own suggestions: waiting ones, and ones decided lately. Newest first. */
+  mySuggestions(personId: number): Suggestion[] {
+    return this.suggestionsWhere("s.person_id = ? and (s.status = 'waiting' or s.decided_at >= ?) order by s.created_at desc, s.id desc",
+      personId, this.decidedSince());
+  }
+
+  /** For parents: what's waiting (oldest first) and what was decided lately (newest first). */
+  suggestionQueue() {
+    return {
+      waiting: this.suggestionsWhere("s.status = 'waiting' order by s.created_at, s.id"),
+      recent: this.suggestionsWhere("s.status != 'waiting' and s.decided_at >= ? order by s.decided_at desc, s.id desc", this.decidedSince()),
+    };
+  }
+
+  /** A family member asks for a meal. A parent's goes straight into the library; a kid's waits, up to the limit. */
+  suggest(person: Person, b: { name?: unknown; emoji?: unknown; note?: unknown }): Suggestion {
+    const name = text(b.name, 60) || fail(400, 'Give the meal a name');
+    const emoji = emojiOr(b.emoji, '🍽️');
+    const note = text(b.note, 200);
+    const now = this.now().toISOString();
+    const id = tx(this.db, () => {
+      if (person.isParent) {
+        const mealId = this.addMeal({ name, emoji, suggestedBy: person.id });
+        return this.run(`insert into suggestions (person_id, name, emoji, note, status, meal_id, created_at, decided_at)
+          values (?, ?, ?, ?, 'added', ?, ?, ?)`, person.id, name, emoji, note, mealId, now, now).lastInsertRowid;
+      }
+      const waiting = this.one<any>("select count(*) as n from suggestions where person_id = ? and status = 'waiting'", person.id)!.n;
+      if (waiting >= SUGGESTION_LIMIT) fail(400, `You have ${SUGGESTION_LIMIT} ideas waiting. Once a parent looks at them you can send more.`);
+      return this.run(`insert into suggestions (person_id, name, emoji, note, status, created_at) values (?, ?, ?, ?, 'waiting', ?)`,
+        person.id, name, emoji, note, now).lastInsertRowid;
+    });
+    return this.suggestionsWhere('s.id = ?', Number(id))[0];
+  }
+
+  /**
+   * A parent decides a waiting suggestion: add it (name and emoji can be fixed first), bring an archived meal back
+   * instead, or decline it with an optional reason. Adding with `ballot` pins it as the suggester's pick.
+   */
+  decideSuggestion(id: number, action: 'add' | 'restore' | 'decline', b: { name?: unknown; emoji?: unknown; mealId?: unknown; ballot?: unknown; reason?: unknown }): void {
+    const s = this.one<any>('select * from suggestions where id = ?', id) ?? fail(404, 'No such suggestion');
+    if (s.status !== 'waiting') fail(409, 'A parent has already looked at this one');
+    const now = this.now().toISOString();
+    tx(this.db, () => {
+      if (action === 'decline') {
+        this.run("update suggestions set status = 'declined', reason = ?, decided_at = ? where id = ?", text(b.reason, 200) || null, now, id);
+        return;
+      }
+      let mealId: number;
+      if (action === 'restore') {
+        mealId = Number(b.mealId);
+        const meal = this.one<any>('select name, emoji from meals where id = ?', mealId) ?? fail(404, 'No such meal');
+        this.run('update meals set archived = 0 where id = ?', mealId);
+        this.run('update suggestions set name = ?, emoji = ? where id = ?', meal.name, meal.emoji, id); // it's that meal now
+      } else {
+        const name = text(b.name, 60) || s.name;
+        const emoji = b.emoji === undefined ? s.emoji : emojiOr(b.emoji, s.emoji);
+        mealId = this.addMeal({ name, emoji, suggestedBy: s.person_id });
+        this.run('update suggestions set name = ?, emoji = ? where id = ?', name, emoji, id);
+      }
+      if (b.ballot) this.run('update meals set pinned_by = ? where id = ?', s.person_id, mealId);
+      this.run("update suggestions set status = 'added', meal_id = ?, on_ballot = ?, decided_at = ? where id = ?", mealId, b.ballot ? 1 : 0, now, id);
+    });
   }
 
   /* ---------------- weeks: lifecycle ---------------- */
@@ -541,6 +649,7 @@ export class Dinner {
     }
     return {
       today,
+      suggestions_waiting: this.waitingSuggestions(),
       tonight: tonight ? { meal: tonight.meal.name, emoji: tonight.meal.emoji, status: tonight.status } : null,
       this_week: cur ? { week: cur.start, locked: cur.status === 'locked', plan: cur.items.map(haItem) } : null,
       vote,

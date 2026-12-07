@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, html, render, RATINGS, DAYS, WEEKDAYS, Reason, weekLabel, when, untilText } from './common.js';
 import { EmojiPicker, guessFoodEmoji } from './emoji.js';
+import { MatchHint, restingMatch, ago } from './library.js';
 
-const TABS = { week: '🗳️ Week', library: '📚 Library', family: '👪 Family', settings: '⚙️ Settings' };
+const TABS = { week: '🗳️ Week', ideas: '💡 Ideas', library: '📚 Library', family: '👪 Family', settings: '⚙️ Settings' };
 
 let toastTimer;
 function useToast() {
@@ -22,15 +23,17 @@ function Admin() {
   const [denied, setDenied] = useState(null);
   const [toast, say] = useToast();
   useEffect(() => { history.replaceState(null, '', '#' + tab); }, [tab]);
+  const [ideas, setIdeas] = useState(0); // suggestions waiting, for the tab's count
   useEffect(() => {
     api('GET', '/api/admin/overview').catch(e => (e.status === 401 || e.status === 403) && setDenied(e.message));
+    api('GET', '/api/admin/suggestions').then(q => setIdeas(q.waiting.length)).catch(() => {});
   }, []);
   if (denied) return html`<div class="empty"><div class="big">🔒</div><h2>${denied}</h2><p><a href="/">Back to voting</a></p></div>`;
-  const Page = { week: Week, library: Library, family: Family, settings: Settings }[tab];
+  const Page = { week: Week, ideas: Ideas, library: Library, family: Family, settings: Settings }[tab];
   return html`
     <div class="head"><div><h1>Dinner vote</h1><p>Parent controls</p></div><a class="toplink" href="/">Vote 🍽️</a></div>
-    <div class="tabs">${Object.entries(TABS).map(([k, v]) => html`<button class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${v}</button>`)}</div>
-    <${Page} say=${say} />
+    <div class="tabs">${Object.entries(TABS).map(([k, v]) => html`<button class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${v}${k === 'ideas' && ideas > 0 && html`<span class="count">${ideas}</span>`}</button>`)}</div>
+    <${Page} say=${say} onCount=${setIdeas} />
     ${toast && html`<div class="toast">${toast}</div>`}`;
 }
 
@@ -227,6 +230,63 @@ function MealEditor({ meal, run }) {
   </div>`;
 }
 
+/* ---------------- Ideas: suggestions from the family ---------------- */
+
+function Ideas({ say, onCount }) {
+  const [q, setQ] = useState(null);
+  const [lib, setLib] = useState(null);
+  const load = async () => {
+    const [queue, l] = await Promise.all([api('GET', '/api/admin/suggestions'), api('GET', '/api/library')]);
+    setQ(queue); setLib(l); onCount(queue.waiting.length);
+  };
+  useEffect(() => { load(); }, []);
+  if (!q || !lib) return null;
+  const run = act(say, load);
+  return html`
+    <div class="sec"><h3>Waiting for you ${q.waiting.length > 0 && html`<small>oldest first</small>`}</h3>
+      ${q.waiting.length
+        ? q.waiting.map(s => html`<${IdeaCard} key=${s.id} s=${s} lib=${lib} run=${run} />`)
+        : html`<div class="note">Nothing waiting. When someone suggests a meal from their 📚 Library screen, it shows up here.</div>`}
+    </div>
+    ${q.recent.length > 0 && html`<div class="sec"><h3>Lately <small>last 30 days</small></h3>
+      ${q.recent.map(s => html`<div class="lrow"><span class="e">${s.emoji}</span><span class="n">${s.name}
+        <div class="meta">${s.by.avatar} ${s.by.name} · ${s.status === 'added' ? (s.onBallot ? 'added, on the next ballot' : 'added') : 'not this time'}${s.reason ? ` · “${s.reason}”` : ''}</div></span></div>`)}
+    </div>`}`;
+}
+
+function IdeaCard({ s, lib, run }) {
+  const [name, setName] = useState(s.name);
+  const [emoji, setEmoji] = useState(s.emoji);
+  const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState('');
+  const resting = restingMatch(name, lib);
+  const decide = (action, body, done) => run(() => api('POST', `/api/admin/suggestions/${s.id}/${action}`, body), done);
+  const add = ballot => decide('add', { name, emoji, ballot },
+    `${name.trim()} is in the library${ballot ? `, on the next ballot as ${s.by.name}'s pick` : ''}`);
+  const restore = ballot => decide('restore', { mealId: resting.id, ballot }, `${resting.name} is back${ballot ? ' and on the next ballot' : ''}`);
+  return html`<div class="qcard">
+    <div class="by">From ${s.by.avatar} <b>${s.by.name}</b> · ${ago(s.createdAt)}</div>
+    ${s.note && html`<div class="qnote">“${s.note}”</div>`}
+    <div class="row" style="margin-top:8px">
+      <${EmojiPicker} kind="food" label=${`Emoji for ${s.name}`} value=${emoji} onChange=${setEmoji} />
+      <input class="in" style="flex:1;margin:0;min-width:0" maxLength="60" aria-label="Meal name" value=${name} onInput=${e => setName(e.target.value)} />
+    </div>
+    <${MatchHint} name=${name} lib=${lib} parent />
+    ${declining
+      ? html`<input class="in" style="margin-top:8px" maxLength="200" placeholder=${`Why not? (optional, only ${s.by.name} sees this)`}
+          value=${reason} onInput=${e => setReason(e.target.value)} />
+        <div class="qbtns"><button class="btn danger" onClick=${() => decide('decline', { reason }, `Told ${s.by.name}: not this time`)}>Not this time</button>
+          <button class="btn" onClick=${() => setDeclining(false)}>Cancel</button></div>`
+      : html`<div class="qbtns">
+          ${resting
+            ? html`<button class="btn on" onClick=${() => restore(false)}>♻️ Bring back ${resting.name}</button>
+                <button class="btn" onClick=${() => restore(true)}>♻️ + next ballot</button>`
+            : html`<button class="btn on" onClick=${() => add(false)}>Add</button>
+                <button class="btn" onClick=${() => add(true)}>Add + next ballot</button>`}
+          <button class="btn danger" onClick=${() => setDeclining(true)}>Decline…</button></div>`}
+  </div>`;
+}
+
 /* ---------------- Family ---------------- */
 
 function Family({ say }) {
@@ -321,7 +381,7 @@ function Settings({ say }) {
       - name: Dinner vote
         unique_id: dinner_vote_progress
         value_template: "{{ value_json.vote.state if value_json.vote else 'none' }}"
-        json_attributes: [vote]`;
+        json_attributes: [vote, suggestions_waiting]`;
   return html`
     <div class="sec"><h3>Weekly schedule</h3>
       <label class="row" style="font-size:15px"><input type="checkbox" checked=${s.scheduleEnabled} onChange=${e => set({ scheduleEnabled: e.target.checked })} />

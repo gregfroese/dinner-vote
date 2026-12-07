@@ -88,8 +88,9 @@ tr.archived td { opacity: .45; }
 .who .av { font-size: 28px; width: 48px; height: 48px; line-height: 48px; border-radius: 50%; background: var(--soft); margin: 0 auto 3px; position: relative; }
 .who .av i { position: absolute; right: -4px; bottom: -2px; font-style: normal; font-size: 11px; line-height: 18px; padding: 0 4px; border-radius: 9px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 
-.tabs { display: flex; gap: 4px; padding: 8px 14px 0; position: sticky; top: 0; background: var(--bg); z-index: 5; }
-.tabs button { flex: 1; padding: 10px 4px; border-radius: 12px; font-weight: 600; font-size: 14px; color: var(--mute); }
+.tabs { display: flex; gap: 2px; padding: 8px 12px 0; position: sticky; top: 0; background: var(--bg); z-index: 5; }
+.tabs { overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: 1 0 auto; padding: 10px 4px; border-radius: 12px; font-weight: 600; font-size: 13px; color: var(--mute); white-space: nowrap; }
 .tabs button.on { background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(80,50,20,.08); }
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #2b2420; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 99; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
@@ -129,3 +130,34 @@ dialog.esheet::backdrop { background: rgba(30,20,10,.45); }
 .wide .ver { max-width: 760px; }
 .linkbox { margin-top: 10px; }
 .linkbox input.in { font-size: 13px; font-family: ui-monospace, monospace; }
+
+/* library screen and suggestions */
+.toplinks { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.count { display: inline-block; min-width: 18px; padding: 1px 6px; margin-left: 5px; border-radius: 999px; background: #d2452b; color: #fff; font-size: 11px; font-weight: 700; text-align: center; vertical-align: 1px; }
+.bigsearch { width: 100%; font-size: 17px; padding: 13px 14px; border-radius: 14px; border: 2px solid var(--line); background: #fff; color: var(--ink); }
+.fchips { display: flex; gap: 6px; overflow-x: auto; margin: 10px -14px 0; padding: 0 14px 2px; scrollbar-width: none; }
+.fchips::-webkit-scrollbar { display: none; }
+.fchips button { flex: none; padding: 7px 11px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-weight: 600; font-size: 13px; color: var(--ink); }
+.fchips button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.fchips small { opacity: .6; font-weight: 400; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.tile { position: relative; background: #fff; border-radius: 14px; padding: 10px 6px; text-align: center; box-shadow: 0 1px 6px rgba(80,50,20,.06); font: inherit; color: inherit; }
+.tile .e { font-size: 34px; line-height: 1.2; }
+.tile .n { font-size: 13px; font-weight: 600; line-height: 1.2; margin-top: 2px; }
+.tile .w { font-size: 11px; color: var(--mute); margin-top: 3px; }
+.tile .rank { position: absolute; top: 4px; left: 6px; font-size: 16px; }
+.tile.sug { border: 2px dashed var(--accent); background: #fff8f3; cursor: pointer; }
+.hint { font-size: 13px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: #fff6e0; color: #7a5a00; }
+.hint.rest { background: #eef2f7; color: #3c4d63; }
+.counter { font-size: 12px; color: var(--mute); margin-top: 6px; text-align: center; }
+.lrow { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+.lrow:last-child { border-bottom: 0; }
+.lrow .e { font-size: 26px; width: 34px; text-align: center; }
+.lrow .n { flex: 1; font-weight: 600; }
+.st { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.st.waiting { background: #fff1cc; color: #8a6200; } .st.added { background: #e2f5e9; color: #1d7a46; } .st.declined { background: #f3ebe2; color: #6b5d50; }
+.why { font-size: 13px; color: var(--mute); margin: 0 0 6px 44px; font-style: italic; }
+.qcard { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; background: #fff; }
+.qcard .by { font-size: 13px; color: var(--mute); }
+.qnote { font-style: italic; margin-top: 4px; }
+.qbtns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }

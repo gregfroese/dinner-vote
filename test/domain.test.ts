@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { addDays, daysBetween, upcomingWeekStart, voteClosesAt, voteOpensAt, weekStartOf, DEFAULT_SCHEDULE } from '../src/domain/calendar.ts';
 import { buildBallot, DEFAULT_BALLOT, type MealStat } from '../src/domain/ballot.ts';
 import { proposePlan, rank } from '../src/domain/ranking.ts';
+import { isFavourite, libraryFlags, type LibraryStat } from '../src/domain/library.ts';
 
 test('calendar: weeks start on Monday and voting runs Thu 18:00 → Sun 12:00 before it', () => {
   assert.equal(weekStartOf('2026-12-06'), '2026-11-30'); // Sunday → previous Monday
@@ -67,4 +68,22 @@ test('ranking: by average, Nope is a 0 not a veto, partial voting does not infla
   assert.equal(r.find(x => x.mealId === 1)!.nopes, 1);
   assert.equal(r.at(-1)!.avg, null);
   assert.deepEqual(proposePlan(r, [4, 0, 2]), [{ day: 0, mealId: 3 }, { day: 2, mealId: 2 }, { day: 4, mealId: 1 }]);
+});
+
+test('library: favourites need to have been eaten and average Yes; forgotten matches the ballot rule', () => {
+  const s = (id: number, name: string, o: Partial<LibraryStat>): LibraryStat => ({ id, name, daysSince: 30, timesEaten: 3, avg: 2, ...o });
+  const flags = libraryFlags([
+    s(1, 'Tacos', { avg: 2.5 }),
+    s(2, 'Chili', { avg: 2.9 }),
+    s(3, 'Sushi', { timesEaten: 0, daysSince: null, avg: 3 }), // rated well on a ballot, never eaten: not a favourite yet
+    s(4, 'Liver', { avg: 1.9 }),
+    s(5, 'Pizza', { avg: 2.5, daysSince: 70 }), // tie with Tacos on avg: by name
+    s(6, 'Stew', { avg: null, daysSince: 90 }), // never rated counts as 1.5: still forgotten
+    s(7, 'Okra', { avg: 1.2, daysSince: 90 }),
+  ], DEFAULT_BALLOT);
+  const favs = [...flags].filter(([, f]) => f.favourite).sort((a, b) => a[1].favRank! - b[1].favRank!).map(([id]) => id);
+  assert.deepEqual(favs, [2, 5, 1]);
+  assert.equal(flags.get(3)!.favourite, false);
+  assert.deepEqual([...flags].filter(([, f]) => f.forgotten).map(([id]) => id), [5, 6]);
+  assert.equal(isFavourite({ id: 9, name: 'x', daysSince: 1, timesEaten: 1, avg: 2 }), true);
 });

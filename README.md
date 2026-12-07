@@ -1,6 +1,6 @@
 # Dinner vote 🍽️
 
-A small self-hosted web app for picking the family's dinners for the week. Every week it draws a short ballot from your own meal library. Everyone rates each meal on their phone with a swipe, and a parent turns the results into the week's plan. Kids get a say and parents get the final word, and nobody has to answer "what's for dinner?" five times a day. A Home Assistant wall panel shows who has voted and what's for dinner tonight.
+A small self-hosted web app for picking the family's dinners for the week. Every week it draws a short ballot from your own meal library. Everyone rates each meal on their phone with a swipe, and a parent turns the results into the week's plan. Kids get a say (and can suggest new meals), parents get the final word, and nobody has to answer "what's for dinner?" five times a day. A Home Assistant wall panel shows who has voted and what's for dinner tonight.
 
 It's built for one household on a home network: no accounts, no passwords, no cloud. Each person signs in once by scanning their own QR card.
 
@@ -36,13 +36,33 @@ All of these times and the number of nights are settings, and a parent can open 
 - **The ballot mix:** pinned meals go on first. Then 3 forgotten favourites (well liked, not eaten for 8+ weeks), 4 favourites (not eaten for 3+ weeks) and 1 meal you've never tried. Best-rated meals fill any spots left. Anything eaten or planned in the last 14 days stays off, even if nobody tapped Eaten (a Skipped night doesn't count). Every number here is a setting.
 - **Changing your mind:** votes can be changed until voting closes. Parents can edit the ballot while voting is open.
 
+## The library and meal ideas
+
+Everyone can open **📚 Library** from the top of the app to see every meal and when you last had it. It never shows ratings. One box finds a meal, and chips narrow the list:
+
+- **😍 Favourites:** best-rated first. Only meals you've actually eaten count.
+- **🕰️ Forgotten:** liked, but not had in two months.
+- **🕐 Had lately**
+- **✨ Never tried**
+- **💡 Family ideas:** meals that came from someone's suggestion.
+
+If what you typed isn't there, the last tile turns into **💡 Suggest "…"**. A suggestion has a name, an emoji and an optional note. As you type, the app says if something similar is already in the library, or if a matching meal is "resting" (archived).
+
+- **Kids** can have 3 suggestions waiting at a time. A **parent's** suggestion goes straight into the library.
+- **Parents** see the waiting ones in the **💡 Ideas** tab, with a count there and on **Parent ⚙️**. A parent can fix the name or emoji, then:
+  - **Add** it;
+  - **Add + next ballot**, which shows it on the next ballot as "Ava's pick";
+  - **Bring back** the resting meal it matches;
+  - or **Decline** it, with an optional reason that only the person who suggested it sees.
+- Everyone sees what happened to their own suggestions under **My ideas**.
+
 ## Signing in: QR cards
 
 There are no accounts or passwords. A parent adds each family member and prints a page of cards. Each person scans **their own card** once with their phone, which signs that phone in for good. After that, the shared fridge code (or a bookmark) just opens the app.
 
 - **No printer, or they're away?** Family → tap the person → **Send link**. On a phone it opens the share sheet; on a computer it copies the link. The link is the same as their card: open it once in Chrome or Safari (not inside a chat app, which keeps its own sign-in) and that phone is signed in.
 - **Lost card or phone:** Family → **New card**. The old card and link stop working, and the phone they signed in is signed out.
-- **Parents** run the week, the library, the family and the settings. **Kids** can only vote.
+- **Parents** run the week, the library, the family and the settings, and decide on meal ideas. **Kids** vote, browse the library and suggest meals.
 
 Because a card *is* the sign-in, keep cards somewhere private, and **don't put the app on the public internet**. It's meant for your home Wi-Fi, or a VPN such as Tailscale or WireGuard for when you're away.
 
@@ -91,6 +111,8 @@ Copy the YAML from the app's **Settings → Home Assistant** page into `configur
   - `voters[]` (rated / of / done) and `waiting_on[]`
   - `leaderboard[]` (avg, nopes, in_plan) and `plan`
 
+  It also has a `suggestions_waiting` attribute: how many meal ideas are waiting for a parent. (If you added the sensor before v0.4.0, add `suggestions_waiting` to its `json_attributes`, or copy the YAML again.)
+
 **The wall panel** in the clip above is [`docs/home-assistant-view.yaml`](docs/home-assistant-view.yaml). Paste it into a dashboard as a view; it uses only built-in cards. If you write your own markdown cards, use a literal block (`content: |`), not a folded one (`>-`). Folding joins the template's lines, which breaks lists and line breaks.
 
 ### Nudge whoever hasn't voted
@@ -136,10 +158,10 @@ npm run dev         # restarts on change
 
 The stack is Node 24, which runs the TypeScript directly, with Hono, the built-in `node:sqlite`, and Preact + htm. There's no front-end build step.
 
-- `src/domain/`: pure logic with no I/O. `calendar.ts` handles weeks and the schedule, `ballot.ts` the weekly mix, and `ranking.ts` the leaderboard and suggested plan.
+- `src/domain/`: pure logic with no I/O. `calendar.ts` handles weeks and the schedule, `ballot.ts` the weekly mix, `ranking.ts` the leaderboard and suggested plan, and `library.ts` the favourites and forgotten filters.
 - `src/dinner.ts`: everything the app does (people and cards, the library, the week's lifecycle, and what phones, parents and Home Assistant see). It's backed by SQLite (`src/db.ts`).
 - `src/server.ts`: the HTTP layer: cookies, parent-only routes, the Home Assistant bearer token and printable cards.
-- `public/`: the pages, served as-is. `vote.js` is the swipe screen, `admin.js` the parent pages, and `emoji.js` the emoji picker.
+- `public/`: the pages, served as-is. `vote.js` is the swipe screen, `library.js` the library screen and suggestions, `admin.js` the parent pages, and `emoji.js` the emoji picker.
 - `test/`: `domain.test.ts`, `flow.test.ts` and `emoji.test.ts`.
 
 **Releasing:** bump `version` in `package.json`, commit, and push a matching `vX.Y.Z` tag. Build the image from that tag.
