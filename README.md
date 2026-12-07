@@ -142,3 +142,7 @@ The stack is Node 24, which runs the TypeScript directly, with Hono, the built-i
 - `test/`: `domain.test.ts`, `flow.test.ts` and `emoji.test.ts`.
 
 **Releasing:** bump `version` in `package.json`, commit, and push a matching `vX.Y.Z` tag. Build the image from that tag.
+
+## License
+
+[MIT](LICENSE)
