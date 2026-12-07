@@ -1,0 +1,108 @@
+# An example Home Assistant dashboard view for Dinner vote: the shared "scan to vote" QR, who's voted,
+# what's leading, next week's plan, and tonight plus this week. It's the view shown in the README.
+#
+# It needs the two REST sensors from the app's Settings → Home Assistant page (sensor.dinner_vote and
+# sensor.dinner_tonight). Paste it under `views:` in a dashboard's raw configuration, and change the QR
+# image URL to your own PUBLIC_URL. It uses only built-in cards (sections, heading, picture, markdown).
+#
+# Keep markdown templates in literal blocks (`content: |`). A folded block (`>-`) joins the lines and
+# breaks the lists.
+- title: Dinner
+  path: dinner
+  icon: mdi:silverware-fork-knife
+  type: sections
+  max_columns: 3
+  sections:
+    # ── Column 1: the QR code ────────────────────────────────────────
+    - type: grid
+      cards:
+        - type: heading
+          heading: Scan to vote
+          heading_style: title
+        - type: picture
+          image: https://dinner.example.com/qr.svg   # your PUBLIC_URL + /qr.svg
+          alt_text: QR code that opens the dinner vote
+          tap_action: {action: none}
+          hold_action: {action: none}
+          grid_options: {columns: full}
+        - type: markdown
+          text_only: true
+          content: |
+            {% set v = state_attr('sensor.dinner_vote', 'vote') %}
+            {% if v and v.state == 'voting' -%}
+            {% set h = v.closes_in_hours | float(0) %}
+            Voting for the week of **{{ strptime(v.week, '%Y-%m-%d').strftime('%b %-d') }}**: closes {{ as_timestamp(v.closes) | timestamp_custom('%a %-I:%M %p') }}, {{ (h | round(0) | int ~ 'h') if h < 48 else ((h / 24) | round(0) | int ~ ' days') }} left.
+            {%- elif v -%}
+            Voting's closed. Scan to see next week's plan.
+            {%- else -%}
+            Scan to see this week's dinners.
+            {%- endif %}
+
+            First time on a phone? Scan your own card first.
+
+    # ── Column 2: the vote (who's done, what's leading) or next week's plan ──
+    - type: grid
+      visibility:
+        - {condition: state, entity: sensor.dinner_vote, state: voting}
+      cards:
+        - type: heading
+          heading: Who's voted
+          heading_style: title
+        - type: markdown
+          content: |
+            {% set v = state_attr('sensor.dinner_vote', 'vote') -%}
+            ### {{ v.done }} of {{ v.family }} done · {{ v.percent }}% of ratings in
+            {% for p in v.voters -%}
+            {%- set n = (p.rated * 10 // p.of) if p.of else 0 -%}
+            {{ p.avatar }} **{{ p.name }}** {{ '▰' * n }}{{ '▱' * (10 - n) }} {{ '✅' if p.done else (p.rated ~ '/' ~ p.of if p.rated else '⏰ not yet') }}<br>
+            {%- endfor %}
+        - type: heading
+          heading: Leading so far
+          heading_style: title
+        - type: markdown
+          content: |
+            {% set v = state_attr('sensor.dinner_vote', 'vote') -%}
+            {% for l in v.leaderboard -%}
+            {% if not l.in_plan and loop.previtem is defined and loop.previtem.in_plan %}<br>*below the cutoff*<br>{% endif -%}
+            {{ l.rank }}\. {{ l.emoji }} {{ '**' ~ l.meal ~ '**' if l.in_plan else l.meal }} · {{ '%.1f' | format(l.avg) if l.avg is not none else 'no votes yet' }}{{ ' 🙅' if l.nopes else '' }}<br>
+            {%- endfor %}
+    - type: grid
+      visibility:
+        - {condition: state, entity: sensor.dinner_vote, state: [closed, locked]}
+      cards:
+        - type: heading
+          heading: Next week
+          heading_style: title
+        - type: markdown
+          content: |
+            {% set v = state_attr('sensor.dinner_vote', 'vote') -%}
+            {% if v.state == 'locked' %}🔒 The plan is set.{% else %}Votes are in. A parent is finishing the plan.{% endif %}
+
+            {% for d in v.plan or [] -%}
+            **{{ d.day }}** {{ d.emoji }} {{ d.meal }}<br>
+            {%- endfor %}
+
+    # ── Column 3: tonight and this week ───────────────────────────────
+    - type: grid
+      cards:
+        - type: heading
+          heading: Tonight
+          heading_style: title
+        - type: markdown
+          text_only: true
+          content: |
+            {% set t = state_attr('sensor.dinner_tonight', 'tonight') -%}
+            {% if t %}# {{ t.emoji }} {{ t.meal }}{% else %}Nothing planned tonight.{% endif %}
+        - type: heading
+          heading: This week
+          heading_style: title
+        - type: markdown
+          content: |
+            {% set w = state_attr('sensor.dinner_tonight', 'this_week') -%}
+            {% set today = state_attr('sensor.dinner_tonight', 'today') -%}
+            {% if w and w.plan -%}
+            {% for d in w.plan -%}
+            {% set m = d.emoji ~ ' ' ~ d.meal -%}
+            **{{ d.day }}** {{ '~~' ~ m ~ '~~' if d.eaten else ('**' ~ m ~ '** ← today' if d.date == today else m) }}<br>
+            {%- endfor %}
+            {%- else %}No plan for this week.{% endif %}

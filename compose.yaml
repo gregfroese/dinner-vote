@@ -7,6 +7,6 @@ services:
       - "8080:8080"
     environment:
       TZ: America/Toronto          # voting opens/closes on local time
-      PUBLIC_URL: ""               # e.g. https://dinner.lan.gregfroese.com (what the QR cards point at)
+      PUBLIC_URL: ""               # e.g. https://dinner.home.example.com (what the QR cards point at)
     volumes:
       - ./data:/data
