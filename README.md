@@ -55,44 +55,11 @@ Copy the YAML from **Settings → Home Assistant** (it includes your token) into
 - `sensor.dinner_tonight`: tonight's meal. Attributes are `tonight` and `this_week` (the plan with eaten flags).
 - `sensor.dinner_vote`: `voting`, `closed`, `locked` or `none`. The `vote` attribute has `done`, `family`, `percent`, `closes_in_hours`, `voters[]` (rated / of / done), `waiting_on[]`, `leaderboard[]` (avg, nopes, in_plan) and `plan`.
 
-### Dashboard: voting progress
+### Dashboard
 
-```yaml
-type: markdown
-title: 🗳️ Dinner vote
-content: >-
-  {% set v = state_attr('sensor.dinner_vote', 'vote') %}
-  {% if v and v.state == 'voting' %}
-  **{{ v.done }}/{{ v.family }} done** · {{ v.percent }}% of ratings in · closes in {{ v.closes_in_hours }}h
+The living-room wall panel has a **Dinner** view: the shared QR (`/qr.svg`), who's voted, the leaderboard with the plan cutoff, next week's plan, and tonight plus this week. It's in `dashboards/living-room.yaml` in gregfroese/home-assistant. A Dinner chip on the Living Room view leads to it, and the chip appears only once `sensor.dinner_vote` exists.
 
-  {% for p in v.voters %}
-  - {{ p.avatar }} **{{ p.name }}** {% if p.done %}✅{% else %}`{{ '█' * (p.rated * 10 // p.of) }}{{ '░' * (10 - p.rated * 10 // p.of) }}` {{ p.rated }}/{{ p.of }}{% endif %}
-  {% endfor %}
-
-  **Leading so far**
-  {% for l in v.leaderboard %}
-  {{ l.rank }}. {{ l.emoji }} {{ l.meal }} · {{ l.avg if l.avg is not none else '–' }}{{ ' 🙅' if l.nopes else '' }}{{ '' if l.in_plan else ' _(below the cut)_' }}
-  {% endfor %}
-  {% elif v %}
-  Voting's closed{{ ' and the plan is locked 🔒' if v.state == 'locked' else ': waiting for a parent to lock the plan' }}.
-  {% else %}
-  No vote open.
-  {% endif %}
-```
-
-### Dashboard: tonight and this week
-
-```yaml
-type: markdown
-content: >-
-  {% set t = state_attr('sensor.dinner_tonight', 'tonight') %}
-  {% set w = state_attr('sensor.dinner_tonight', 'this_week') %}
-  ## Tonight: {{ t.emoji ~ ' ' ~ t.meal if t else 'nothing planned' }}
-
-  {% if w %}{% for d in w.plan %}
-  - **{{ d.day }}** {{ d.emoji }} {% if d.eaten %}~~{{ d.meal }}~~{% else %}{{ d.meal }}{% endif %}
-  {% endfor %}{% endif %}
-```
+For markdown cards built on these sensors, use a literal block (`content: |`), not a folded one (`>-`). Folding joins the template's lines, which breaks lists and line breaks.
 
 ### Nudge whoever hasn't voted
 
