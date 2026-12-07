@@ -2,8 +2,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, html, render, RATINGS, DAYS, WEEKDAYS, Reason, weekLabel, when, untilText } from './common.js';
 import { EmojiPicker, guessFoodEmoji } from './emoji.js';
+import { variant, ParentQueue, IdeasBanner, IdeasTab, ProtoBar, useWaitingCount, Badge } from './proto-suggest.js'; // PROTOTYPE
 
-const TABS = { week: '🗳️ Week', library: '📚 Library', family: '👪 Family', settings: '⚙️ Settings' };
+const TABS = variant === 'B' // PROTOTYPE: variant B gives ideas their own tab
+  ? { week: '🗳️ Week', ideas: '💡 Ideas', library: '📚 Library', family: '👪 Family', settings: '⚙️ Settings' }
+  : { week: '🗳️ Week', library: '📚 Library', family: '👪 Family', settings: '⚙️ Settings' };
 
 let toastTimer;
 function useToast() {
@@ -26,12 +29,15 @@ function Admin() {
     api('GET', '/api/admin/overview').catch(e => (e.status === 401 || e.status === 403) && setDenied(e.message));
   }, []);
   if (denied) return html`<div class="empty"><div class="big">🔒</div><h2>${denied}</h2><p><a href="/">Back to voting</a></p></div>`;
-  const Page = { week: Week, library: Library, family: Family, settings: Settings }[tab];
+  const Page = { week: Week, library: Library, family: Family, settings: Settings, ideas: IdeasTab }[tab];
+  const waiting = useWaitingCount();
+  const badgeOn = variant === 'B' ? 'ideas' : variant === 'A' ? 'library' : null;
   return html`
     <div class="head"><div><h1>Dinner vote</h1><p>Parent controls</p></div><a class="toplink" href="/">Vote 🍽️</a></div>
-    <div class="tabs">${Object.entries(TABS).map(([k, v]) => html`<button class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${v}</button>`)}</div>
+    <div class="tabs">${Object.entries(TABS).map(([k, v]) => html`<button class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${v}${k === badgeOn && html`<${Badge} n=${waiting} />`}</button>`)}</div>
+    ${variant === 'C' && html`<${IdeasBanner} say=${say} />`}
     <${Page} say=${say} />
-    ${toast && html`<div class="toast">${toast}</div>`}`;
+    ${toast && html`<div class="toast">${toast}</div>`}<${ProtoBar} />`;
 }
 
 /* ---------------- Week ---------------- */
@@ -180,6 +186,7 @@ function Library({ say }) {
   };
   const active = meals.filter(m => !m.archived).length;
   return html`
+    ${variant === 'A' && html`<div class="sec"><h3>💡 Ideas from the family</h3><${ParentQueue} say=${say} onChange=${load} /></div>`}
     <div class="sec"><h3>Add a meal</h3>
       <form onSubmit=${addMeal}>
         <div class="row">

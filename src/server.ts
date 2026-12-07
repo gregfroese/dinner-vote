@@ -116,6 +116,83 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
     return ok(c);
   });
 
+  /* ---------- PROTOTYPE (branch prototype/suggestions, never merge): library + suggestions, in memory only ---------- */
+  type Sug = { id: number; by: number; byName: string; name: string; emoji: string; note: string; status: 'waiting' | 'added' | 'declined';
+    reason?: string; ballot?: boolean; at: string; decidedAt?: string; restoreOf?: number };
+  let sugs: Sug[] = [];
+  let sugId = 1;
+  const seed = () => {
+    const ppl = dinner.people();
+    const who = (n: string) => ppl.find(p => p.name === n);
+    const ava = who('Ava'), leo = who('Leo');
+    sugs = [];
+    sugId = 1;
+    const day = (d: number) => new Date(Date.now() - d * 86400e3).toISOString();
+    if (ava && !dinner.meals({ includeArchived: true }).some(m => m.name === 'Breakfast burritos')) {
+      const mid = dinner.addMeal({ name: 'Breakfast burritos', emoji: '🌯' }); // the seeded "added" idea really is in the library
+      dinner.updateMeal(mid, { pinnedBy: ava.id });
+    }
+    if (ava) sugs.push(
+      { id: sugId++, by: ava.id, byName: ava.name, name: 'Breakfast burritos', emoji: '🌯', note: 'The ones from the camping trip!', status: 'added', ballot: true, at: day(6), decidedAt: day(5) },
+      { id: sugId++, by: ava.id, byName: ava.name, name: 'Ice cream for dinner', emoji: '🍨', note: '', status: 'declined', reason: 'Nice try 😄 Maybe for dessert on Friday.', at: day(4), decidedAt: day(4) },
+      { id: sugId++, by: ava.id, byName: ava.name, name: 'Dumplings', emoji: '🥟', note: 'Like at Lily\'s house', status: 'waiting', at: day(1) });
+    if (leo) sugs.push(
+      { id: sugId++, by: leo.id, byName: leo.name, name: 'chikin nugets', emoji: '🍗', note: '', status: 'waiting', at: day(2) },
+      { id: sugId++, by: leo.id, byName: leo.name, name: 'Beef stroganoff', emoji: '🍲', note: 'grandma makes it', status: 'waiting', at: day(0.2) });
+  };
+  seed();
+  const libFor = () => dinner.meals({ includeArchived: true }).map(m => ({
+    id: m.id, name: m.name, emoji: m.emoji, archived: m.archived,
+    daysSince: m.lastEaten ? Math.round((Date.now() - new Date(m.lastEaten + 'T12:00').getTime()) / 86400e3) : null,
+    addedBy: sugs.find(x => x.status === 'added' && x.name.toLowerCase() === m.name.toLowerCase())?.byName ?? null,
+  }));
+  app.use('/api/proto/*', auth);
+  app.get('/api/proto/library', c => {
+    const all = libFor();
+    // Kids see what's in the library (no ratings); archived names come along only for "already in the library" hints.
+    return c.json({ meals: all.filter(m => !m.archived), archived: all.filter(m => m.archived).map(({ id, name, emoji }) => ({ id, name, emoji })) });
+  });
+  app.get('/api/proto/suggestions', c => {
+    const me = c.get('person');
+    return c.json({ mine: sugs.filter(x => x.by === me.id).reverse(), waiting: me.isParent ? sugs.filter(x => x.status === 'waiting') : [],
+      waitingCount: sugs.filter(x => x.status === 'waiting').length, limit: 3 });
+  });
+  app.post('/api/proto/suggestions', async c => {
+    const me = c.get('person');
+    const b = await body(c);
+    const name = String(b.name ?? '').trim();
+    if (!name) throw new AppError(400, 'Give it a name');
+    if (!me.isParent && sugs.filter(x => x.by === me.id && x.status === 'waiting').length >= 3) {
+      throw new AppError(400, 'You have 3 ideas waiting. Wait for a parent to look at them first.');
+    }
+    const s: Sug = { id: sugId++, by: me.id, byName: me.name, name, emoji: b.emoji || '🍽️', note: String(b.note ?? '').trim(),
+      status: me.isParent ? 'added' : 'waiting', at: new Date().toISOString() };
+    sugs.push(s);
+    if (me.isParent) dinner.addMeal({ name: s.name, emoji: s.emoji }); // a parent's idea goes straight in
+    return c.json(s);
+  });
+  app.post('/api/proto/suggestions/:id/:action{add|add-ballot|restore|decline}', async c => {
+    if (!c.get('person').isParent) return c.json({ error: 'Parents only' }, 403);
+    const s = sugs.find(x => x.id === id(c)) ?? fail404();
+    const b = await body(c);
+    const action = c.req.param('action');
+    s.decidedAt = new Date().toISOString();
+    if (action === 'decline') { s.status = 'declined'; s.reason = String(b.reason ?? '').trim() || undefined; return ok(c); }
+    s.name = String(b.name ?? s.name).trim() || s.name;
+    s.emoji = b.emoji || s.emoji;
+    s.status = 'added';
+    s.ballot = action === 'add-ballot' || !!b.ballot;
+    // PROTOTYPE: adding/restoring really changes the demo library so the screens show it.
+    const mealId = action === 'restore' && b.mealId ? Number(b.mealId) : dinner.addMeal({ name: s.name, emoji: s.emoji });
+    if (action === 'restore') dinner.updateMeal(mealId, { archived: false });
+    if (s.ballot) dinner.updateMeal(mealId, { pinnedBy: s.by } as any); // on the next ballot as "<kid>'s pick"
+    return ok(c);
+  });
+  app.get('/api/proto/who', c => c.json(dinner.people().filter(p => ['Ava', 'Leo', 'Mom'].includes(p.name))
+    .map(p => ({ name: p.name, avatar: p.avatar, join: `/join/${p.cardToken}${p.isParent ? '' : '#library'}` }))));
+  app.post('/api/proto/reset', c => { seed(); return ok(c); });
+  function fail404(): never { throw new AppError(404, 'No such suggestion'); }
+
   /* ---------- parents ---------- */
   app.get('/api/admin/overview', c => c.json(dinner.adminView()));
   app.post('/api/admin/weeks/open', c => c.json({ weekId: dinner.openVotingNow() }));
