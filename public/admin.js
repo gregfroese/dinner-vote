@@ -243,7 +243,7 @@ function Family({ say }) {
       ${people.map(p => html`
         <div class="day" style="cursor:pointer" onClick=${() => setOpen(open === p.id ? null : p.id)}>
           <span class="e">${p.avatar}</span><span class="n">${p.name}</span>${p.isParent && html`<span class="chip">parent</span>`}</div>
-        ${open === p.id && html`<${PersonEditor} p=${p} run=${run} />`}`)}
+        ${open === p.id && html`<${PersonEditor} p=${p} run=${run} say=${say} />`}`)}
     </div>
     <div class="sec"><h3>Add someone</h3>
       <form onSubmit=${e => { e.preventDefault(); run(() => api('POST', '/api/admin/people', form), `Added ${form.name}. Print their card.`); setForm(blank); }}>
@@ -257,9 +257,24 @@ function Family({ say }) {
     </div>`;
 }
 
-function PersonEditor({ p, run }) {
+function PersonEditor({ p, run, say }) {
   const [name, setName] = useState(p.name);
   const [avatar, setAvatar] = useState(p.avatar);
+  const [link, setLink] = useState(null);
+  // Their sign-in link (what their card's QR holds), for texting it instead of handing over the card.
+  const sendLink = async () => {
+    try {
+      const { url } = await api('GET', `/api/admin/people/${p.id}/link`);
+      setLink(url);
+      const text = `${p.name}, open this in your phone's browser to sign in to Dinner vote:`;
+      if (navigator.share) {
+        try { await navigator.share({ title: 'Dinner vote', text, url }); return; }
+        catch (e) { if (e.name === 'AbortError') return; }
+      }
+      await navigator.clipboard?.writeText(url);
+      say('Link copied. Paste it into a message to them.');
+    } catch (e) { say(e.message); }
+  };
   return html`<div style="padding:4px 0 12px">
     <div class="row">
       <${EmojiPicker} kind="people" label=${`Emoji for ${p.name}`} value=${avatar} onChange=${setAvatar} />
@@ -268,11 +283,16 @@ function PersonEditor({ p, run }) {
     </div>
     <div class="row" style="margin-top:8px">
       <a class="btn" style="text-decoration:none;color:inherit" href=${`/admin/cards?person=${p.id}`} target="_blank">🖨️ Print card</a>
+      <button class="btn" onClick=${sendLink}>🔗 Send link</button>
       <button class="btn" onClick=${() => confirm(`Make a new card for ${p.name}? Their old card stops working and their phone is signed out.`)
         && run(() => api('POST', `/api/admin/people/${p.id}/new-card`), 'New card made. Print it.')}>New card</button>
       <button class="btn" onClick=${() => run(() => api('PATCH', `/api/admin/people/${p.id}`, { isParent: !p.isParent }))}>${p.isParent ? 'Make kid' : 'Make parent'}</button>
       <button class="btn danger" onClick=${() => confirm(`Remove ${p.name} and their votes?`) && run(() => api('DELETE', `/api/admin/people/${p.id}`), 'Removed')}>Remove</button>
     </div>
+    ${link && html`<div class="linkbox">
+      <input class="in" readonly value=${link} onFocus=${e => e.target.select()} aria-label=${`Sign-in link for ${p.name}`} />
+      <div class="note">This link signs in as ${p.name}, just like their card, so send it only to them. They should open it in Chrome or Safari, not inside a chat app. <b>New card</b> makes it stop working.</div>
+    </div>`}
   </div>`;
 }
 

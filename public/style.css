@@ -127,3 +127,5 @@ dialog.esheet::backdrop { background: rgba(30,20,10,.45); }
 .eown input.emoji::placeholder { font-size: 13px; }
 .ver { max-width: 460px; margin: 0 auto; height: 40px; line-height: 40px; text-align: center; font-size: 11px; color: var(--mute); background: var(--bg); }
 .wide .ver { max-width: 760px; }
+.linkbox { margin-top: 10px; }
+.linkbox input.in { font-size: 13px; font-family: ui-monospace, monospace; }

@@ -140,6 +140,11 @@ export class Dinner {
     return this.all<any>('select * from people order by is_parent desc, id').map(r => ({ ...this.toPerson(r), cardToken: r.card_token }));
   }
 
+  /** The card's secret, to send someone their sign-in link instead of the printed card. */
+  cardToken(id: number): string {
+    return this.one<any>('select card_token from people where id = ?', id)?.card_token ?? fail(404, 'No such person');
+  }
+
   addPerson(p: { name: string; avatar?: string; isParent?: boolean }): Person {
     const name = p.name?.trim() || fail(400, 'Name is required');
     const avatar = emojiOr(p.avatar, '🙂');

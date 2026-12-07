@@ -54,6 +54,15 @@ test('a whole week: setup → cards → schedule opens voting → swipe → clos
   const cards = await call('GET', '/admin/cards', { cookie: momCookie });
   assert.match(cards.json, /<svg/);
 
+  // A parent can send someone their sign-in link instead of the card: same link the QR holds.
+  const dad = dinner.people().find(p => p.name === 'Dad')!;
+  const link = await call('GET', `/api/admin/people/${dad.id}/link`, { cookie: momCookie });
+  assert.equal(link.json.url, `http://dinner.lan/join/${dad.cardToken}`);
+  const dadJoin = await call('GET', new URL(link.json.url).pathname);
+  assert.equal((await call('GET', '/api/me', { cookie: dadJoin.cookie })).json.person.name, 'Dad');
+  assert.equal((await call('GET', `/api/admin/people/${dad.id}/link`, { cookie: avaCookie })).status, 403, 'kids cannot get links');
+  assert.equal((await call('GET', '/api/admin/people/999/link', { cookie: momCookie })).status, 404);
+
   // Library, with some history so the ballot has favourites and forgotten ones.
   const names = ['Tacos', 'Pizza', 'Chili', 'Lasagna', 'Burgers', 'Ramen', 'Curry', 'Perogies'];
   for (const [i, name] of names.entries()) {

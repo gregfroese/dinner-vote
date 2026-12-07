@@ -162,6 +162,7 @@ export function createApp(dinner: Dinner, opts: ServerOptions = {}) {
     dinner.removePerson(id(c));
     return ok(c);
   });
+  app.get('/api/admin/people/:id/link', c => c.json({ url: `${baseUrl(c)}/join/${dinner.cardToken(id(c))}` }));
   app.post('/api/admin/people/:id/new-card', c => { dinner.newCard(id(c)); return ok(c); });
 
   app.get('/api/admin/settings', c => c.json({ ...dinner.settings(), summaryUrl: `${baseUrl(c)}/api/ha/summary` }));

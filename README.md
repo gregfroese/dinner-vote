@@ -40,7 +40,8 @@ All of these times and the number of nights are settings, and a parent can open 
 
 There are no accounts or passwords. A parent adds each family member and prints a page of cards. Each person scans **their own card** once with their phone, which signs that phone in for good. After that, the shared fridge code (or a bookmark) just opens the app.
 
-- **Lost card or phone:** Family → **New card**. The old card stops working and the phone it signed in is signed out.
+- **No printer, or they're away?** Family → tap the person → **Send link**. On a phone it opens the share sheet; on a computer it copies the link. The link is the same as their card: open it once in Chrome or Safari (not inside a chat app, which keeps its own sign-in) and that phone is signed in.
+- **Lost card or phone:** Family → **New card**. The old card and link stop working, and the phone they signed in is signed out.
 - **Parents** run the week, the library, the family and the settings. **Kids** can only vote.
 
 Because a card *is* the sign-in, keep cards somewhere private, and **don't put the app on the public internet**. It's meant for your home Wi-Fi, or a VPN such as Tailscale or WireGuard for when you're away.
