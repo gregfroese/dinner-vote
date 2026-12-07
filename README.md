@@ -165,7 +165,7 @@ The stack is Node 24, which runs the TypeScript directly, with Hono, the built-i
 - `public/`: the pages, served as-is. `vote.js` is the swipe screen, `library.js` the library screen and suggestions, `admin.js` the parent pages, and `emoji.js` the emoji picker.
 - `test/`: `domain.test.ts`, `flow.test.ts` and `emoji.test.ts`.
 
-**Releasing:** bump `version` in `package.json`, commit, and push a matching `vX.Y.Z` tag. Build the image from that tag.
+**Releasing:** bump `version` in `package.json`, commit, and push a matching `vX.Y.Z` tag. GitHub Actions then builds the image for `linux/amd64` and `linux/arm64` and publishes it to `ghcr.io/<owner>/<repo>` as `X.Y.Z`, `X.Y`, `X` and `latest`. A pre-release tag such as `v0.5.0-rc.1` is published under that exact version only, and leaves `latest` alone. Every push to `main` publishes `dev`.
 
 ## License
 

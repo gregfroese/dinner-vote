@@ -1,0 +1,69 @@
+# Builds the Dockerfile and publishes it to GHCR under the repository this runs in.
+#   push to main       -> dev
+#   push of vX.Y.Z     -> X.Y.Z, X.Y, X, latest
+#   push of vX.Y.Z-pre -> X.Y.Z-pre only
+#   pull request       -> build only, nothing pushed
+name: Docker image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Image names must be lower case; GitHub owner names may not be.
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.image.outputs.name }}
+          # latest is set explicitly below, so pre-releases never move it.
+          flavor: latest=false
+          # The match rules only fit stable tags (no "-suffix"), so a
+          # pre-release gets {{version}} alone. They are used instead of the
+          # semver {{major}} patterns so that 0.x still gets its "0" tag.
+          tags: |
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=match,pattern=^v(\d+\.\d+)\.\d+$,group=1
+            type=match,pattern=^v(\d+)\.\d+\.\d+$,group=1
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
