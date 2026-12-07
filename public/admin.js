@@ -324,7 +324,7 @@ function Settings({ say }) {
     <div class="sec"><h3>Ballot mix</h3>
       ${num('size', 'Meals on the ballot')}
       <div class="row">${num('fav', '⭐ Favourites')}${num('forgot', '🕰️ Forgotten')}${num('fresh', '🆕 Never tried')}</div>
-      <div class="note">Pinned meals always go on first. Anything eaten in the last ${s.ballot.recentDays} days is left out. Any spots left are filled with the best-rated of the rest.</div>
+      <div class="note">Pinned meals always go on first. Anything eaten or planned in the last ${s.ballot.recentDays} days is left out (unless it was skipped). Any spots left are filled with the best-rated of the rest.</div>
       <button class="cta" onClick=${save}>Save schedule & ballot</button>
     </div>
     <div class="sec"><h3>Home Assistant</h3>

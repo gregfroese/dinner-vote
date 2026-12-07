@@ -13,7 +13,7 @@ A family app for picking the week's dinners. Each week a ballot is drawn from th
 | After dinner | A parent taps **Eaten** or **Skipped**. Eaten dinners feed "forgotten favourites". |
 
 - **Ratings** are Nope 0, Meh 1, Yes 2 and Love it 3. Meals are ranked by **average** rating, so a meal doesn't pull ahead just because more people have reached it. A Nope is not a veto: it scores 0 and shows 🙅 next to the meal.
-- **Ballot mix** (Settings): pins first, then 3 forgotten favourites (well liked, not eaten for 8+ weeks), 4 favourites (not eaten for 3+ weeks), and 1 never-tried meal. Best-rated meals fill any spots left. Anything eaten in the last 14 days is left out.
+- **Ballot mix** (Settings): pins first, then 3 forgotten favourites (well liked, not eaten for 8+ weeks), 4 favourites (not eaten for 3+ weeks), and 1 never-tried meal. Best-rated meals fill any spots left. Anything eaten or planned in the last 14 days is left out, even if nobody has tapped Eaten yet (a Skipped night doesn't count).
 - **Identity:** each person has a personal QR card. Scanning it once signs that phone in for good. After that, the shared fridge code just opens the app. Lost card or phone: Family → New card. The old card stops working and that phone is signed out.
 - **Parents** can open or close voting by hand, edit the ballot, plan, lock, run the library and the family, and print cards. Kids can only vote.
 

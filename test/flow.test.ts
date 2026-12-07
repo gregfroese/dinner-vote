@@ -151,3 +151,29 @@ test('opening late (Sunday evening) closes by Monday noon, not 24h later', async
   const closes = new Date((await call('GET', '/api/admin/overview', { cookie: mom })).json.upcoming.closesAt);
   assert.deepEqual([closes.getDate(), closes.getHours()], [7, 12]);
 });
+
+test("this week's plan stays off next week's ballot even before anyone taps Eaten (unless skipped)", () => {
+  let now = new Date(2026, 11, 3, 19); // Thu Dec 3
+  const dinner = new Dinner(openDb(':memory:'), () => now);
+  dinner.setup('Mom', '👩');
+  const ids = Array.from({ length: 16 }, (_, i) => dinner.addMeal({ name: `Meal ${i}`, emoji: '🍲', lastEaten: '2026-08-01' }));
+  dinner.addMeal({ name: 'Brand new', emoji: '🆕' });
+  dinner.updateSettings({ ballot: { ...dinner.settings().ballot, size: 13 } });
+
+  // This week (Mon Dec 7): five dinners planned and locked. Nobody taps Eaten; Friday is skipped.
+  const thisWeek = dinner.openVotingNow();
+  const brandNew = dinner.meals().find(m => m.name === 'Brand new')!.id;
+  const plan = [ids[0], ids[1], ids[2], brandNew, ids[3]];
+  dinner.setPlan(thisWeek, plan.map((mealId, day) => ({ day, mealId })));
+  dinner.lock(thisWeek);
+  dinner.markNight(thisWeek, 4, 'skipped');
+
+  // Thursday of that week: next week's ballot is built before Thursday's and Friday's dinners.
+  now = new Date(2026, 11, 10, 19);
+  const next = dinner.openVotingNow();
+  assert.notEqual(next, thisWeek);
+  const ballot = new Set(dinner.adminView().upcoming!.results.map((r: any) => r.mealId));
+  for (const m of [ids[0], ids[1], ids[2], brandNew]) assert.ok(!ballot.has(m), `planned meal ${m} left off`);
+  assert.ok(ballot.has(ids[3]), 'the skipped night does not count as eaten');
+  assert.equal(ballot.size, 13);
+});

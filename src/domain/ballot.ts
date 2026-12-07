@@ -67,7 +67,7 @@ export function buildBallot(meals: MealStat[], cfg: BallotConfig, seed: number):
     .sort(byBest).slice(0, cfg.fav).forEach(m => add(m, 'fav'));
 
   meals
-    .filter(m => free(m) && m.timesEaten === 0)
+    .filter(m => free(m) && m.timesEaten === 0 && notRecent(m))
     .sort((a, b) => jitter(a.id, seed) - jitter(b.id, seed)).slice(0, cfg.fresh).forEach(m => add(m, 'new'));
 
   // Top up: best non-recent meals first, then anything left if the library is small.

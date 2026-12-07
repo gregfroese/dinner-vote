@@ -266,10 +266,23 @@ export class Dinner {
   }
 
   private fillBallot(weekId: number, start: Ymd, cfg: BallotConfig): void {
-    const stats: MealStat[] = this.meals({ asOf: start }).map(m => ({
-      id: m.id, timesEaten: m.timesEaten, avg: m.avg, pinnedBy: m.pinnedBy,
-      daysSince: m.lastEaten ? daysBetween(m.lastEaten, start) : null,
-    }));
+    // A planned dinner counts as recent even before anyone taps Eaten: the next ballot is built on
+    // Thursday, before this week's last dinners, and a parent may never tap it. Skipped ones don't count.
+    const planned = new Map<number, number>();
+    for (const r of this.all<{ meal_id: number; start_date: Ymd; day: number }>(`
+      select p.meal_id, w.start_date, p.day from plan_items p join weeks w on w.id = p.week_id
+      where w.start_date < ? and w.start_date >= ? and coalesce(p.status, '') != 'skipped'`, start, addDays(start, -cfg.recentDays - 7))) {
+      const days = Math.max(0, daysBetween(addDays(r.start_date, r.day), start));
+      planned.set(r.meal_id, Math.min(days, planned.get(r.meal_id) ?? Infinity));
+    }
+    const stats: MealStat[] = this.meals({ asOf: start }).map(m => {
+      const eaten = m.lastEaten ? daysBetween(m.lastEaten, start) : null;
+      const plan = planned.get(m.id);
+      return {
+        id: m.id, timesEaten: m.timesEaten, avg: m.avg, pinnedBy: m.pinnedBy,
+        daysSince: plan === undefined ? eaten : eaten === null ? plan : Math.min(eaten, plan),
+      };
+    });
     const seed = daysBetween('2000-01-03', start) / 7;
     buildBallot(stats, cfg, seed).forEach((b, i) =>
       this.run('insert into ballot_items (week_id, meal_id, reason, picked_by, position) values (?, ?, ?, ?, ?)',
