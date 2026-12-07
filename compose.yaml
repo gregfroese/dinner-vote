@@ -1,0 +1,12 @@
+services:
+  dinner-vote:
+    build: .
+    image: dinner-vote
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: America/Toronto          # voting opens/closes on local time
+      PUBLIC_URL: ""               # e.g. https://dinner.lan.gregfroese.com (what the QR cards point at)
+    volumes:
+      - ./data:/data
