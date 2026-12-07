@@ -278,3 +278,38 @@ test('family members browse the library and suggest meals; parents add, bring ba
   const kept = (await call('GET', '/api/library', { cookie: leo })).json.meals.find((m: any) => m.name === 'Chicken nuggets');
   assert.equal(kept.suggestedBy, null);
 });
+
+test('a reset ballot never keeps the old plan: closing voting plans the winners of the votes that count', async () => {
+  const { call } = setup(new Date(2026, 11, 3, 19)); // Thu evening
+  const mom = (await call('POST', '/api/setup', { body: { name: 'Mom' } })).cookie!;
+  await call('PUT', '/api/admin/settings', { cookie: mom, body: { nights: [0], ballot: { size: 2, fav: 0, forgot: 0, fresh: 2, recentDays: 14, favDays: 21, forgottenDays: 56 } } });
+  const id = async (name: string) => (await call('POST', '/api/admin/meals', { cookie: mom, body: { name } })).json.id;
+  const [soup, stew] = [await id('Soup'), await id('Stew')];
+  const weekId = (await call('POST', '/api/admin/weeks/open', { cookie: mom })).json.weekId;
+  const ballot = async () => (await call('GET', '/api/admin/overview', { cookie: mom })).json.upcoming;
+  const rate = (mealId: number, rating: number) => call('PUT', '/api/votes', { cookie: mom, body: { mealId, rating } });
+
+  // First round: Soup wins and is planned. Then the parent reopens and resets the ballot.
+  await rate(soup, 3); await rate(stew, 0);
+  await call('POST', `/api/admin/weeks/${weekId}/close`, { cookie: mom });
+  assert.deepEqual((await ballot()).items.map((i: any) => i.meal.id), [soup]);
+  await call('POST', `/api/admin/weeks/${weekId}/reopen`, { cookie: mom });
+  for (const m of [soup, stew]) await call('PATCH', `/api/admin/meals/${m}`, { cookie: mom, body: { archived: true } });
+  const [pie, curry] = [await id('Pie'), await id('Curry')];
+  await call('POST', `/api/admin/weeks/${weekId}/rebuild`, { cookie: mom });
+  assert.deepEqual((await ballot()).results.map((r: any) => r.mealId).sort(), [pie, curry].sort());
+  assert.deepEqual((await ballot()).items, [], 'resetting the ballot drops the plan made from the old one');
+
+  // Second round on the new ballot: Curry wins, so Curry is the plan, not last round's Soup.
+  await rate(pie, 1); await rate(curry, 3);
+  await call('POST', `/api/admin/weeks/${weekId}/close`, { cookie: mom });
+  assert.deepEqual((await ballot()).items.map((i: any) => i.meal.id), [curry], 'the plan is the new winner');
+
+  // A parent's edits after closing stay put; reopening and closing again plans from the votes afresh.
+  await call('PUT', `/api/admin/weeks/${weekId}/plan`, { cookie: mom, body: { items: [{ day: 0, mealId: pie }] } });
+  assert.deepEqual((await ballot()).items.map((i: any) => i.meal.id), [pie]);
+  await call('POST', `/api/admin/weeks/${weekId}/reopen`, { cookie: mom });
+  await rate(pie, 0);
+  await call('POST', `/api/admin/weeks/${weekId}/close`, { cookie: mom });
+  assert.deepEqual((await ballot()).items.map((i: any) => i.meal.id), [curry], 'closing again re-plans from the votes');
+});

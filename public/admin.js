@@ -59,7 +59,7 @@ function Week({ say }) {
       <button class="cta" onClick=${() => run(() => api('POST', '/api/admin/weeks/open'), 'Voting is open')}>Open voting now</button>
     </div>`}
 
-    ${up && up.status === 'voting' && html`<${Voting} up=${up} meals=${meals} people=${people} run=${run} />`}
+    ${up && up.status === 'voting' && html`<${Voting} up=${up} nights=${ov.nights} meals=${meals} people=${people} run=${run} />`}
     ${up && up.status !== 'voting' && html`<${Planning} up=${up} nights=${ov.nights} meals=${meals} people=${people} run=${run} />`}
     ${ov.thisWeek && html`<${Eating} plan=${ov.thisWeek} today=${ov.today} run=${run} />`}`;
 }
@@ -71,11 +71,20 @@ function Progress({ up }) {
     <div class="note">${done} of ${up.progress.length} done</div>`;
 }
 
-function Results({ up, people, onRemove }) {
+/** The plan's winners: the best-ranked meals that got any votes, one per night. */
+const winnersOf = (up, nights) => up.results.filter(r => r.avg !== null).slice(0, nights.length);
+const ORD = n => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
+
+function Results({ up, people, onRemove, cutoff = 0, plannedOn = new Map(), leading = false }) {
+  const cols = people.length + 2 + (onRemove ? 1 : 0);
   return html`<table>
     <tr><th></th>${people.map(p => html`<th title=${p.name}>${p.avatar}</th>`)}<th title="Average rating (0–3)">Avg</th>${onRemove && html`<th></th>`}</tr>
-    ${up.results.map(r => html`<tr>
-      <td class="m">${r.meal.emoji} ${r.meal.name}<br /><${Reason} reason=${r.reason} pickedBy=${r.pickedBy} /></td>
+    ${up.results.map((r, i) => html`
+      ${cutoff > 0 && i === cutoff && html`<tr class="cutoff"><td colspan=${cols}>${leading ? 'below this line would not make the plan' : 'below the winners'}</td></tr>`}
+      <tr class=${cutoff > 0 && i < cutoff && r.avg !== null ? 'win' : ''}>
+      <td class="m"><span class="rk">${cutoff > 0 && i < cutoff && r.avg !== null ? '🏆' : `${i + 1}.`}</span> ${r.meal.emoji} ${r.meal.name}
+        ${plannedOn.has(r.mealId) && html`<span class="chip pday">📅 ${plannedOn.get(r.mealId)}</span>`}
+        <br /><${Reason} reason=${r.reason} pickedBy=${r.pickedBy} /></td>
       ${people.map(p => html`<td>${r.ratings[p.id] === undefined ? html`<span style="color:#ccc">·</span>` : RATINGS[r.ratings[p.id]].e}</td>`)}
       <td class="s">${r.avg === null ? '–' : r.avg.toFixed(1)}${r.nopes ? html` <span title="${r.nopes} said nope" style="font-size:11px">🙅${r.nopes > 1 ? r.nopes : ''}</span>` : ''}</td>
       ${onRemove && html`<td><button class="btn danger" title="Take off the ballot" onClick=${() => onRemove(r)}>×</button></td>`}
@@ -83,7 +92,7 @@ function Results({ up, people, onRemove }) {
   </table>`;
 }
 
-function Voting({ up, meals, people, run }) {
+function Voting({ up, nights, meals, people, run }) {
   const [add, setAdd] = useState('');
   const onBallot = new Set(up.results.map(r => r.mealId));
   return html`
@@ -92,7 +101,7 @@ function Voting({ up, meals, people, run }) {
       <button class="cta ghost" onClick=${() => confirm('Close voting now and suggest a plan?') && run(() => api('POST', `/api/admin/weeks/${up.weekId}/close`), 'Voting closed')}>Close voting now</button>
     </div>
     <div class="sec"><h3>Ballot & results <small>ranked by average</small></h3>
-      <${Results} up=${up} people=${people}
+      <${Results} up=${up} people=${people} cutoff=${nights.length} leading
         onRemove=${r => confirm(`Take ${r.meal.name} off the ballot? Its votes are deleted.`) && run(() => api('DELETE', `/api/admin/weeks/${up.weekId}/ballot/${r.mealId}`))} />
       <div class="row" style="margin-top:10px">
         <select class="in" style="flex:1;margin:0" value=${add} onChange=${e => setAdd(e.target.value)}>
@@ -110,36 +119,63 @@ function Planning({ up, nights, meals, people, run }) {
   const locked = up.status === 'locked';
   const byDay = Object.fromEntries(up.items.map(i => [i.day, i.meal.id]));
   const days = [...new Set([...nights, ...up.items.map(i => i.day)])].sort((a, b) => a - b);
-  const ranked = up.results.map(r => r.mealId);
+  const winners = winnersOf(up, nights);
+  const winnerIds = new Set(winners.map(r => r.mealId));
+  const rankOf = new Map(up.results.map((r, i) => [r.mealId, i + 1]));
+  const resultOf = id => up.results.find(r => r.mealId === id);
+  const planned = up.items.map(i => i.meal.id);
+  const notWinners = planned.filter(id => !winnerIds.has(id)).length;
+  const plannedOn = new Map(up.items.map(i => [i.meal.id, DAYS[i.day]]));
   const save = (day, mealId) => {
     const next = { ...byDay, [day]: mealId };
     if (!mealId) delete next[day];
     const items = Object.entries(next).map(([d, m]) => ({ day: Number(d), mealId: Number(m) }));
     run(() => api('PUT', `/api/admin/weeks/${up.weekId}/plan`, { items }));
   };
-  const avg = id => { const r = up.results.find(x => x.mealId === id); return r && r.avg !== null ? ` · ${r.avg.toFixed(1)}${r.nopes ? ' 🙅' : ''}` : ''; };
+  const score = r => (r.avg === null ? 'no votes' : `${r.avg.toFixed(1)}${r.nopes ? ' 🙅' : ''}`);
+  // What a planned meal is, compared with the vote.
+  const tag = id => {
+    const r = resultOf(id);
+    if (!r) return html`<span class="ptag off" title="Wasn't on this week's ballot">not voted on</span>`;
+    if (winnerIds.has(id)) return html`<span class="ptag win">🏆 ${ORD(rankOf.get(id))} · ${score(r)}</span>`;
+    return html`<span class="ptag">${ORD(rankOf.get(id))} · ${score(r)}</span>`;
+  };
   return html`
-    <div class="sec"><h3>Plan · ${weekLabel(up.start)} <small>${locked ? '🔒 locked · on the dashboard' : 'suggested from the votes'}</small></h3>
+    <div class="sec"><h3>The vote's winners <small>${weekLabel(up.start)}</small></h3>
+      ${winners.length
+        ? html`<div class="winners">${winners.map((r, i) => html`<div class="wrow"><span class="rk">${ORD(i + 1)}</span>
+            <span class="e">${r.meal.emoji}</span><span class="n">${r.meal.name}</span><span class="s">${score(r)}</span>
+            <span class="pd">${plannedOn.has(r.mealId) ? `📅 ${plannedOn.get(r.mealId)}` : 'not planned'}</span></div>`)}</div>`
+        : html`<div class="note">Nobody voted, so there are no winners. Pick meals for each night below.</div>`}
+      ${!locked && winners.length > 0 && notWinners > 0 && html`<div class="hint">
+        ${notWinners === 1 ? '1 night has' : `${notWinners} nights have`} a meal that isn't one of the winners.
+        <button class="btn on" style="margin-left:6px" onClick=${() => run(() => api('POST', `/api/admin/weeks/${up.weekId}/suggest`), 'Planned the winners')}>Use the winners</button></div>`}
+    </div>
+    <div class="sec"><h3>Plan <small>${locked ? '🔒 locked · on the dashboard' : 'swap any night, then lock'}</small></h3>
       ${days.map(d => {
-        const m = meals.find(x => x.id === byDay[d]) || up.items.find(i => i.day === d)?.meal;
-        return html`<div class="day"><span class="d">${DAYS[d]}</span><span class="e">${m ? m.emoji : '·'}</span>
+        const id = byDay[d];
+        const m = meals.find(x => x.id === id) || up.items.find(i => i.day === d)?.meal;
+        return html`<div class="pday-row"><div class="day"><span class="d">${DAYS[d]}</span><span class="e">${m ? m.emoji : '·'}</span>
           ${locked ? html`<span class="n">${m ? m.name : '—'}</span>` : html`
-          <select class="in" style="flex:1;margin:0" value=${byDay[d] ?? ''} onChange=${e => save(d, e.target.value)}>
+          <select class="in" style="flex:1;margin:0;min-width:0" value=${id ?? ''} onChange=${e => save(d, e.target.value)} aria-label=${`Dinner on ${DAYS[d]}`}>
             <option value="">— nothing planned —</option>
-            <optgroup label="From the vote">${ranked.map(id => { const x = up.results.find(r => r.mealId === id).meal;
-              return html`<option value=${id}>${x.name}${avg(id)}</option>`; })}</optgroup>
-            <optgroup label="Rest of the library">${meals.filter(x => !ranked.includes(x.id)).map(x => html`<option value=${x.id}>${x.name}</option>`)}</optgroup>
-          </select>`}</div>`;
+            <optgroup label="Winners">${winners.map(r => html`<option value=${r.mealId}>🏆 ${r.meal.emoji} ${r.meal.name} · ${score(r)}</option>`)}</optgroup>
+            <optgroup label="Rest of the vote">${up.results.filter(r => !winnerIds.has(r.mealId)).map(r =>
+              html`<option value=${r.mealId}>${rankOf.get(r.mealId)}. ${r.meal.emoji} ${r.meal.name} · ${score(r)}</option>`)}</optgroup>
+            <optgroup label="Rest of the library (not voted on)">${meals.filter(x => !rankOf.has(x.id)).map(x => html`<option value=${x.id}>${x.emoji} ${x.name}</option>`)}</optgroup>
+          </select>`}</div>
+          ${id && html`<div class="pmeta">${tag(id)}</div>`}</div>`;
       })}
       ${locked
         ? html`<button class="cta ghost" onClick=${() => run(() => api('POST', `/api/admin/weeks/${up.weekId}/unlock`))}>Unlock & edit</button>`
         : html`<button class="cta" onClick=${() => run(() => api('POST', `/api/admin/weeks/${up.weekId}/lock`), 'Locked. It\'s on the dashboard.')}>Lock plan</button>
           <div class="row" style="margin-top:8px">
-            <button class="btn" onClick=${() => run(() => api('POST', `/api/admin/weeks/${up.weekId}/suggest`), 'Re-suggested from the votes')}>Re-suggest from votes</button>
+            <button class="btn" onClick=${() => run(() => api('POST', `/api/admin/weeks/${up.weekId}/suggest`), 'Planned the winners')}>Re-suggest from votes</button>
             <button class="btn" onClick=${() => run(() => api('POST', `/api/admin/weeks/${up.weekId}/reopen`), 'Voting reopened')}>Reopen voting</button>
           </div>`}
     </div>
-    <div class="sec"><h3>How everyone voted</h3><${Results} up=${up} people=${people} /></div>`;
+    <div class="sec"><h3>How everyone voted <small>ranked by average</small></h3>
+      <${Results} up=${up} people=${people} cutoff=${winners.length} plannedOn=${plannedOn} /></div>`;
 }
 
 function Eating({ plan, today, run }) {

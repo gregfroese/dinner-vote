@@ -409,6 +409,7 @@ export class Dinner {
     if (w.status !== 'voting') fail(409, 'Voting is closed');
     tx(this.db, () => {
       this.run('delete from ballot_items where week_id = ?', weekId);
+      this.run('delete from plan_items where week_id = ?', weekId); // a plan from the old ballot means nothing now
       this.fillBallot(weekId, w.start_date, this.settings().ballot);
     });
   }
@@ -444,7 +445,9 @@ export class Dinner {
     if (w.status !== 'voting') return;
     tx(this.db, () => {
       this.run("update weeks set status = 'closed', closes_at = min(closes_at, ?) where id = ?", this.now().toISOString(), weekId);
-      if (!this.one('select 1 from plan_items where week_id = ?', weekId)) this.suggestPlan(weekId);
+      // Always plan from the votes as they stand now: after a reopen the votes may have changed, and a plan
+      // kept from before could even hold meals that are no longer on the ballot. Parents edit after this.
+      this.suggestPlan(weekId);
     });
   }
 

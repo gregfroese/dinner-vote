@@ -161,3 +161,22 @@ dialog.esheet::backdrop { background: rgba(30,20,10,.45); }
 .qcard .by { font-size: 13px; color: var(--mute); }
 .qnote { font-style: italic; margin-top: 4px; }
 .qbtns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+/* planning: the vote's winners */
+.winners .wrow { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.winners .wrow:last-child { border-bottom: 0; }
+.winners .rk { width: 30px; font-size: 12px; font-weight: 700; color: #a2431c; }
+.winners .e { font-size: 22px; }
+.winners .n { flex: 1; font-weight: 600; }
+.winners .s { font-size: 13px; color: var(--mute); }
+.winners .pd { font-size: 12px; min-width: 62px; text-align: right; color: #1d7a46; font-weight: 600; }
+.pday-row { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.pday-row .day { border-bottom: 0; }
+.pmeta { margin: -2px 0 4px 74px; }
+.ptag { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #f3ebe2; color: #6b5d50; }
+.ptag.win { background: #fde6d9; color: #a2431c; font-weight: 700; }
+.ptag.off { background: #fbe4e1; color: #b3261e; }
+tr.win td { background: #fff8f2; }
+tr.cutoff td { font-size: 11px; color: var(--mute); text-align: center; border-top: 2px dashed #e0cfc0; padding: 4px; text-transform: uppercase; letter-spacing: .04em; }
+.rk { font-size: 12px; color: var(--mute); }
+.chip.pday { background: #e2f5e9; color: #1d7a46; margin-left: 4px; }

@@ -34,7 +34,8 @@ All of these times and the number of nights are settings, and a parent can open 
 
 - **Ratings:** Nope 0, Meh 1, Yes 2 and Love it 3. Meals are ranked by **average** rating, so a meal doesn't pull ahead just because more people have reached it. A Nope is not a veto: it scores 0, and the meal gets a 🙅 so the parent can see it.
 - **The ballot mix:** pinned meals go on first. Then 3 forgotten favourites (well liked, not eaten for 8+ weeks), 4 favourites (not eaten for 3+ weeks) and 1 meal you've never tried. Best-rated meals fill any spots left. Anything eaten or planned in the last 14 days stays off, even if nobody tapped Eaten (a Skipped night doesn't count). Every number here is a setting.
-- **Changing your mind:** votes can be changed until voting closes. Parents can edit the ballot while voting is open.
+- **Changing your mind:** votes can be changed until voting closes. Parents can edit the ballot while voting is open. Closing voting always plans the current winners; if a parent reopens voting and closes it again, the plan is made fresh from the votes.
+- **Locking:** the Week tab lists the vote's winners first, with the night each one is planned on. Each night shows where its meal placed, or "not voted on". If the plan has drifted from the winners, **Use the winners** puts them back.
 
 ## The library and meal ideas
 
