@@ -39,6 +39,11 @@
             {%- endif %}
 
             First time on a phone? Scan your own card first.
+            {%- set n = state_attr('sensor.dinner_vote', 'suggestions_waiting') | int(0) %}
+            {%- if n %}
+
+            💡 **{{ n }} meal idea{{ 's' if n != 1 else '' }} waiting** for a parent: Parent ⚙️ → 💡 Ideas.
+            {%- endif %}
 
     # ── Column 2: the vote (who's done, what's leading) or next week's plan ──
     - type: grid
